@@ -3,11 +3,11 @@ import os
 import time
 import tracemalloc
 
-import config
-from data_loader import download_h5n_data, load_genbank
-from distance import kmer_distance_matrix
-from nj_tree import neighbor_joining
-from visualization import plot_tree
+import phylo.config as config
+from phylo.data_loader import download_h5n_data, load_genbank
+from phylo.kmer_distance import kmer_distance_matrix
+from phylo.neighbor_joining import neighbor_joining
+from phylo.plot_tree import plot_tree
 
 
 def parse_args():

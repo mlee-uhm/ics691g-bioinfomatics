@@ -11,7 +11,7 @@ class Node:
     def is_leaf(self):
         return not self.children
 
-    def newick(self, digits=5):
+    def newick(self, digits=6):
         """Recursively serialize the tree into Newick format."""
         def rec(node):
             if node.is_leaf():
@@ -24,7 +24,7 @@ class Node:
 
 def _validate(labels, matrix):
     """Validate distance matrix invariants."""
-    D = np.array(matrix, float)
+    D = np.array(matrix, dtype=float)
     n = len(labels)
 
     if n < 2:
@@ -39,13 +39,14 @@ def _validate(labels, matrix):
         raise ValueError("Diagonal is not all zeros.")
 
 
-def neighbor_joining(labels, matrix):
+def neighbor_joining(labels, matrix, clamp_negative=True):
     """
-    Build a neighbor-joining tree from a symmetric distance matrix.
+    Build a Neighbor-Joining tree from a symmetric distance matrix in O(N^3) time.
 
     Args:
         labels: List of unique taxon names.
         matrix: n x n symmetric matrix with 0s on the diagonal.
+        clamp_negative: If True, clamps negative branch lengths to 0.0 per standard NJ convention.
 
     Returns:
         Root Node of the tree.
@@ -71,12 +72,20 @@ def neighbor_joining(labels, matrix):
         li = 0.5 * dij + (r[i] - r[j]) / (2 * (n - 2))
         lj = dij - li
 
+        if clamp_negative:
+            if li < 0.0:
+                lj = max(0.0, lj + li)
+                li = 0.0
+            if lj < 0.0:
+                li = max(0.0, li + lj)
+                lj = 0.0
+
         # Distances from new node to remaining nodes
         keep = [k for k in range(n) if k not in (i, j)]
-        new_row = 0.5 * (D[i, keep] + D[j, keep] - dij)
+        new_row = np.maximum(0.0, 0.5 * (D[i, keep] + D[j, keep] - dij))
 
         m = len(keep)
-        D_next = np.zeros((m + 1, m + 1))
+        D_next = np.zeros((m + 1, m + 1), dtype=float)
         D_next[:m, :m] = D[np.ix_(keep, keep)]
         D_next[m, :m] = new_row
         D_next[:m, m] = new_row
@@ -86,5 +95,5 @@ def neighbor_joining(labels, matrix):
         counter += 1
         nodes = [nodes[k] for k in keep] + [u]
 
-    half = D[0, 1] / 2
+    half = max(0.0, D[0, 1] / 2.0)
     return Node("root", [(nodes[0], half), (nodes[1], half)])
