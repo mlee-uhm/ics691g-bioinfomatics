@@ -1,0 +1,137 @@
+import argparse
+import os
+import time
+import tracemalloc
+
+import config
+from data_loader import download_h5n_data, load_genbank
+from distance import kmer_distance_matrix
+from nj_tree import neighbor_joining
+from visualization import plot_tree
+
+
+def parse_args():
+    parser = argparse.ArgumentParser(
+        description="Download H5N sequences, construct a k-mer Neighbor-Joining tree, and benchmark performance."
+    )
+    parser.add_argument(
+        "--api-key",
+        type=str,
+        default=config.NCBI_API_KEY,
+        help="NCBI API key (or set NCBI_API_KEY env var). Required only when downloading.",
+    )
+    parser.add_argument(
+        "--entries",
+        type=int,
+        default=config.DEFAULT_ENTRIES,
+        help=f"Number of sequences to fetch/load (default: {config.DEFAULT_ENTRIES}).",
+    )
+    parser.add_argument(
+        "--k",
+        type=int,
+        default=config.DEFAULT_K_MER_SIZE,
+        help=f"k-mer size for Mash distance (default: {config.DEFAULT_K_MER_SIZE}).",
+    )
+    parser.add_argument(
+        "--tolerance",
+        type=float,
+        default=config.DEFAULT_LENGTH_TOLERANCE,
+        help=f"Length filter tolerance around median (default: {config.DEFAULT_LENGTH_TOLERANCE}).",
+    )
+    parser.add_argument(
+        "--product",
+        type=str,
+        default=config.DEFAULT_PRODUCT_KEYWORD,
+        help="Optional keyword to filter sequence descriptions.",
+    )
+    parser.add_argument(
+        "--data-file",
+        type=str,
+        default=None,
+        help="Custom path to a GenBank file (defaults to data/h5n_toy_data_<entries>.gb).",
+    )
+    parser.add_argument(
+        "--save-dir",
+        type=str,
+        default=None,
+        help="Directory to save plots as PNGs instead of opening interactive windows.",
+    )
+    parser.add_argument(
+        "--no-plot",
+        action="store_true",
+        help="Skip plotting (useful for running back-to-back benchmarks).",
+    )
+    return parser.parse_args()
+
+
+def main():
+    args = parse_args()
+    data_file = args.data_file or config.get_data_path(args.entries)
+
+    # 1. Download data if not already present
+    if not os.path.exists(data_file):
+        if not args.api_key:
+            raise SystemExit(
+                "Error: --api-key (or the NCBI_API_KEY environment variable) is required to download from NCBI."
+            )
+        download_h5n_data(
+            api_key=args.api_key,
+            search_term=config.SEARCH_TERM,
+            entries=args.entries,
+            output_path=data_file,
+        )
+
+    # 2. Load and filter sequences
+    ids, seqs, host_by_id, geo_by_id = load_genbank(
+        data_file,
+        product_keyword=args.product,
+        max_records=args.entries,
+        length_tolerance=args.tolerance,
+    )
+
+    # 3. Benchmark distance matrix + Neighbor-Joining
+    print("Starting memory and time tracking...")
+    tracemalloc.start()
+    start_time = time.time()
+
+    D = kmer_distance_matrix(seqs, k=args.k)
+    tree = neighbor_joining(ids, D)
+
+    _, peak_memory = tracemalloc.get_traced_memory()
+    tracemalloc.stop()
+    end_time = time.time()
+
+    runtime = end_time - start_time
+    memory_mb = peak_memory / (1024 * 1024)
+
+    print("=== Preliminary Benchmarking Results ===")
+    print(f"Data Input Amount: {len(seqs)} nucleotide sequences (k={args.k})")
+    print(f"Peak Memory Usage: {memory_mb:.4f} MB")
+    print(f"Total Runtime: {runtime:.4f} seconds")
+    print("========================================")
+
+    # 4. Visualize results
+    if not args.no_plot:
+        newick_str = tree.newick()
+        host_path, geo_path = None, None
+        if args.save_dir:
+            os.makedirs(args.save_dir, exist_ok=True)
+            host_path = os.path.join(args.save_dir, f"tree_host_n{args.entries}_k{args.k}.png")
+            geo_path = os.path.join(args.save_dir, f"tree_geo_n{args.entries}_k{args.k}.png")
+
+        plot_tree(
+            newick_str,
+            host_by_id,
+            title="H5N Neighbor-Joining Tree (Colored by Host)",
+            save_path=host_path,
+        )
+        plot_tree(
+            newick_str,
+            geo_by_id,
+            title="H5N Neighbor-Joining Tree (Colored by Geography)",
+            save_path=geo_path,
+        )
+
+
+if __name__ == "__main__":
+    main()
