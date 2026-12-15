@@ -1,0 +1,99 @@
+\documentclass[11pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{graphicx}
+\usepackage{amsmath}
+\usepackage{booktabs}
+\usepackage{hyperref}
+
+\title{}
+\author{Michael Lee \\ ICS 691G, University of Hawai`i at M\=anoa}
+\date{\today}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+% what you did, how, what you found, in ~150 words
+\end{abstract}
+
+\section{Introduction and Motivation}
+% the biological question and why k-mer vs edit distance matters
+
+\section{Methods}
+% data source, distance measures, tree building, the statistical test
+% complexity analysis for each stage
+
+\section{Experimental Design and Datasets}
+% segments, entry counts, parameter sweeps, what ran on Koa
+
+\section{Results}
+
+% ---------------------------------------------------------------
+% Table 1: accuracy sweep (k vs sketch size), RF against the
+% edit-distance reference tree. Fill from results/<jobid>/accuracy*.csv
+% ---------------------------------------------------------------
+\begin{table}[h]
+\centering
+\begin{tabular}{rrrr}
+\toprule
+$k$ & Sketch size & Normalized RF & Runtime (s) \\
+\midrule
+ &  &  &  \\
+ &  &  &  \\
+ &  &  &  \\
+\bottomrule
+\end{tabular}
+\caption{}
+\label{tab:accuracy}
+\end{table}
+
+% ---------------------------------------------------------------
+% Table 2: scaling. Fill from results/<jobid>/scaling*.csv
+% ---------------------------------------------------------------
+\begin{table}[h]
+\centering
+\begin{tabular}{rrrr}
+\toprule
+$N$ & Distance matrix (s) & NJ (s) & Peak memory (MB) \\
+\midrule
+ &  &  &  \\
+ &  &  &  \\
+ &  &  &  \\
+\bottomrule
+\end{tabular}
+\caption{}
+\label{tab:scaling}
+\end{table}
+
+% ---------------------------------------------------------------
+% Table 3: per-segment Fitch test on the shared strain set
+% ---------------------------------------------------------------
+\begin{table}[h]
+\centering
+\begin{tabular}{lrrr}
+\toprule
+Segment & Shared strains & Fitch score & $p$-value \\
+\midrule
+ &  &  &  \\
+ &  &  &  \\
+ &  &  &  \\
+\bottomrule
+\end{tabular}
+\caption{}
+\label{tab:fitch}
+\end{table}
+
+\begin{figure}[h]
+\centering
+% \includegraphics[width=0.8\textwidth]{figures/scaling.png}
+\caption{}
+\label{fig:scaling}
+\end{figure}
+
+\section{Discussion and Future Work}
+% what the numbers mean, where the method breaks down
+
+\bibliographystyle{plain}
+\bibliography{references}
+
+\end{document}
