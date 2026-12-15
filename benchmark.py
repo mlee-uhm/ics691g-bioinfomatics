@@ -1,187 +1,269 @@
-import io
+"""
+Experiments for Hypotheses 2, 3 and 4.
+
+  python benchmark.py accuracy  # normalized RF vs. k and MinHash sketch size (Hypothesis 2)
+  python benchmark.py scaling   # runtime/memory of Mash distance and NJ as N grows (Hypothesis 3)
+  python benchmark.py segments  # per-segment trees on shared strains, compared pairwise (Hypothesis 4)
+
+Every mode writes a CSV and a PNG to --save-dir.
+"""
+import argparse
+import csv
+import os
+import time
+import tracemalloc
+
 import numpy as np
-from Bio import Phylo
+
+import phylo.config as config
+from phylo.data_loader import download_h5n_data, load_genbank
+from phylo.edit_distance import edit_distance_matrix
+from phylo.kmer_distance import kmer_distance_matrix
+from phylo.metrics import robinson_foulds
+from phylo.neighbor_joining import neighbor_joining
+from phylo.plot_tree import plot_accuracy_curves, plot_scaling_curves
+from phylo.segment_compare import run_segment_comparison
 
 
-def _extract_unrooted_splits(tree, leaf_subset):
-    """Extract canonical non-trivial unrooted bipartitions restricted to leaf_subset."""
-    splits = set()
-    n_total = len(leaf_subset)
-    # Unrooted trees with fewer than 4 leaves have no internal branches (0 non-trivial splits)
-    if n_total < 4:
-        return splits
+def parse_args():
+    base = argparse.ArgumentParser(add_help=False)
+    base.add_argument("--api-key", default=config.NCBI_API_KEY, help="NCBI API key (optional).")
+    base.add_argument("--entries", type=int, default=None, help="Records to fetch/load (default depends on mode).")
+    base.add_argument("--tolerance", type=float, default=config.DEFAULT_LENGTH_TOLERANCE)
+    base.add_argument("--save-dir", default="results", help="Output directory for CSV and PNG (default: results).")
+    base.add_argument("--seed", type=int, default=42, help="Seed for choosing sequence subsets.")
+    base.add_argument("--force-download", action="store_true", help="Re-download even if the file exists.")
 
-    def dfs(clade):
-        # Base case: return a single-element set if this tip belongs to the shared leaf subset
-        if clade.is_terminal():
-            return {clade.name} if clade.name in leaf_subset else set()
+    common = argparse.ArgumentParser(add_help=False, parents=[base])
+    common.add_argument(
+        "--segment", type=str.upper, default=config.DEFAULT_SEGMENT, choices=list(config.SEGMENTS.keys())
+    )
+    common.add_argument("--data-file", default=None, help="GenBank file (defaults to data/h5n_<segment>_<entries>.gb).")
 
-        # Collect all shared descendant leaves under this internal clade
-        desc = set()
-        for child in clade.clades:
-            desc |= dfs(child)
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = parser.add_subparsers(dest="mode", required=True)
 
-        k = len(desc)
-        # Keep only non-trivial splits where both sides of the branch have at least 2 leaves
-        if 2 <= k <= n_total - 2:
-            other = leaf_subset - desc
-            # Canonicalize the unrooted bipartition by storing the smaller side (or
-            # lexicographically smaller side on ties) so root placement does not matter
-            if k < len(other) or (k == len(other) and min(desc) < min(other)):
-                splits.add(frozenset(desc))
-            else:
-                splits.add(frozenset(other))
-        return desc
+    acc = sub.add_parser("accuracy", parents=[common], help="RF distance vs. k and sketch size.")
+    acc.add_argument("--n", type=int, default=200, help="Sequences to use (default: 200).")
+    acc.add_argument("--ks", type=int, nargs="+", default=[5, 7, 9, 11, 13, 15, 17, 21])
+    acc.add_argument(
+        "--sketch-sizes",
+        nargs="+",
+        default=["100", "500", "1000", "exact"],
+        help='MinHash sketch sizes; "exact" uses all k-mers (default: 100 500 1000 exact).',
+    )
+    acc.add_argument(
+        "--reference",
+        choices=("edit", "exact"),
+        default="edit",
+        help="Reference tree: normalized edit distance NJ (default), or exact Mash at --reference-k.",
+    )
+    acc.add_argument("--reference-k", type=int, default=21)
 
-    dfs(tree.root)
-    return splits
+    sc = sub.add_parser("scaling", parents=[common], help="Runtime and memory vs. number of sequences.")
+    sc.add_argument("--sizes", type=int, nargs="+", default=[100, 250, 500, 1000, 2000])
+    sc.add_argument("--k", type=int, default=config.DEFAULT_K_MER_SIZE)
+    sc.add_argument("--sketch-size", type=int, default=None, help="MinHash sketch size (default: exact).")
+    sc.add_argument("--repeats", type=int, default=1, help="Repeat each size and keep the fastest run.")
+
+    seg = sub.add_parser(
+        "segments",
+        parents=[base],
+        help="Build a tree per segment on strains shared by all of them and compare the topologies.",
+    )
+    seg.add_argument(
+        "--segments",
+        type=str.upper,
+        nargs="+",
+        default=["PB2", "PB1", "PA", "HA", "NP", "NA", "MP", "NS"],
+        choices=list(config.SEGMENTS.keys()),
+        help="Segments to compare (default: all eight).",
+    )
+    seg.add_argument(
+        "--distance", choices=("mash", "edit"), default="mash", help="Distance metric (default: mash)."
+    )
+    seg.add_argument("--k", type=int, default=config.DEFAULT_K_MER_SIZE)
+    seg.add_argument("--sketch-size", type=int, default=None, help="MinHash sketch size (default: exact).")
+    seg.add_argument(
+        "--max-strains",
+        type=int,
+        default=None,
+        help="Cap the shared strain set at this many strains (random subset, --seed controls it).",
+    )
+    seg.add_argument(
+        "--min-strains",
+        type=int,
+        default=4,
+        help="Fail if fewer than this many strains are shared by all segments (default: 4).",
+    )
+    seg.add_argument(
+        "--count-strains",
+        action="store_true",
+        help="Report how many strains the segments share and stop, without building any trees.",
+    )
+    seg.add_argument("--permutations", type=int, default=1000, help="Fitch permutations per segment.")
+    seg.add_argument("--data-dir", default=None, help="Directory holding the per-segment GenBank files.")
+
+    args = parser.parse_args()
+    if args.entries is None:
+        if args.mode == "accuracy":
+            args.entries = args.n
+        elif args.mode == "scaling":
+            args.entries = max(args.sizes)
+        else:
+            args.entries = 1000
+    return args
 
 
-def robinson_foulds(newick_a, newick_b):
-    """
-    Compute raw and normalized unrooted Robinson-Foulds (RF) distance between two Newick trees.
-    Normalized RF = 0.0 means identical topology; 1.0 means zero shared non-trivial clades.
-    """
-    tree_a = Phylo.read(io.StringIO(newick_a), "newick")
-    tree_b = Phylo.read(io.StringIO(newick_b), "newick")
-
-    # Restrict comparison to leaves present in both trees so extra/missing taxa don't break RF
-    leaves_a = {t.name for t in tree_a.get_terminals() if t.name}
-    leaves_b = {t.name for t in tree_b.get_terminals() if t.name}
-    shared = leaves_a & leaves_b
-
-    if len(shared) < 4:
-        raise ValueError(f"Trees share only {len(shared)} leaves; need at least 4 for RF distance.")
-
-    splits_a = _extract_unrooted_splits(tree_a, shared)
-    splits_b = _extract_unrooted_splits(tree_b, shared)
-
-    # Symmetric difference (^) counts splits present in one tree but absent from the other
-    rf = len(splits_a ^ splits_b)
-    # Using len(splits_a) + len(splits_b) handles both bifurcating and multifurcating trees
-    max_rf = len(splits_a) + len(splits_b)
-    norm_rf = rf / max_rf if max_rf > 0 else 0.0
-
-    return {
-        "shared_leaves": len(shared),
-        "rf": rf,
-        "max_rf": max_rf,
-        "normalized_rf": norm_rf,
-    }
+def load_sequences(args):
+    data_file = args.data_file or config.get_data_path(args.entries, segment=args.segment)
+    if not os.path.exists(data_file) or args.force_download:
+        download_h5n_data(
+            api_key=args.api_key,
+            search_term=config.build_search_term(args.segment),
+            entries=args.entries,
+            output_path=data_file,
+            force=args.force_download,
+        )
+    ids, seqs, _, _, _ = load_genbank(
+        data_file, segment=args.segment, max_records=args.entries, length_tolerance=args.tolerance
+    )
+    return ids, seqs
 
 
-def fitch_parsimony_test(
-    newick_str,
-    label_map,
-    n_permutations=1000,
-    seed=42,
-    unknown_prefix="Unknown",
-):
-    """
-    Quantify metadata (host/geography) clade clustering using Fitch's parsimony score
-    and a Monte Carlo permutation test (Maddison-Slatkin test).
+def subset(ids, seqs, n, rng):
+    """Random subset of n sequences (all of them if n >= len(ids)), in original order."""
+    if n >= len(ids):
+        return list(ids), list(seqs)
+    idx = np.sort(rng.choice(len(ids), size=n, replace=False))
+    return [ids[i] for i in idx], [seqs[i] for i in idx]
 
-    Lower observed transitions relative to the permuted null distribution indicate
-    stronger phylogenetic clustering of the trait.
-    """
-    tree = Phylo.read(io.StringIO(newick_str), "newick")
 
-    # Flatten the tree into post-order index tables so children always appear before
-    # their parents—avoiding Python recursion overhead across 1,000+ permutations
-    nodes = []
-    children_map = []
-    leaf_ids = []
-    leaf_names = []
+def write_csv(rows, path):
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    with open(path, "w", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=list(rows[0].keys()))
+        writer.writeheader()
+        writer.writerows(rows)
+    print(f"Saved results to {path}")
 
-    def index_tree(clade):
-        child_indices = [index_tree(c) for c in clade.clades]
-        idx = len(nodes)
-        nodes.append(clade)
-        children_map.append(child_indices)
-        if not child_indices:
-            leaf_ids.append(idx)
-            leaf_names.append(clade.name)
-        return idx
 
-    index_tree(tree.root)
+def run_accuracy(args, ids, seqs):
+    rng = np.random.default_rng(args.seed)
+    ids, seqs = subset(ids, seqs, args.n, rng)
+    n = len(ids)
+    seg = args.segment.lower()
 
-    # Separate leaves with known metadata from "Unknown_*" leaves
-    known_indices = []
-    known_labels = []
-    for node_idx, name in zip(leaf_ids, leaf_names):
-        lbl = label_map.get(name, f"{unknown_prefix}_Missing")
-        if not lbl.startswith(unknown_prefix):
-            known_indices.append(node_idx)
-            known_labels.append(lbl)
+    if args.reference == "edit":
+        print(f"Building edit-distance reference tree on {n} sequences (this is the slow step)...", flush=True)
+        ref_D = edit_distance_matrix(seqs, normalize=True)
+        ref_label = "edit"
+    else:
+        print(f"Building exact Mash reference tree (k={args.reference_k}) on {n} sequences...", flush=True)
+        ref_D = kmer_distance_matrix(seqs, k=args.reference_k)
+        ref_label = f"exact_k{args.reference_k}"
+    ref_newick = neighbor_joining(ids, ref_D).newick()
 
-    # If fewer than 2 distinct categories exist, zero transitions are ever needed
-    categories = sorted(set(known_labels))
-    if len(categories) < 2:
-        return {
-            "n_known_leaves": len(known_indices),
-            "n_categories": len(categories),
-            "observed_transitions": 0,
-            "null_mean": 0.0,
-            "null_std": 0.0,
-            "z_score": 0.0,
-            "p_value": 1.0,
-        }
+    rows = []
+    for sketch in args.sketch_sizes:
+        s = None if sketch == "exact" else int(sketch)
+        for k in args.ks:
+            t0 = time.perf_counter()
+            D = kmer_distance_matrix(seqs, k=k, sketch_size=s)
+            dist_time = time.perf_counter() - t0
+            rf = robinson_foulds(neighbor_joining(ids, D).newick(), ref_newick)
+            rows.append(
+                {
+                    "n_seqs": n,
+                    "k": k,
+                    "sketch_size": sketch,
+                    "reference": ref_label,
+                    "rf": rf["rf"],
+                    "max_rf": rf["max_rf"],
+                    "normalized_rf": round(rf["normalized_rf"], 6),
+                    "distance_time_sec": round(dist_time, 6),
+                }
+            )
+            print(f"  s={sketch:>6} k={k:>2}: normalized RF = {rf['normalized_rf']:.4f}", flush=True)
 
-    # Encode each category as a distinct power-of-2 bit (e.g., 1, 2, 4, 8...)
-    cat_to_bit = {cat: (1 << i) for i, cat in enumerate(categories)}
-    # Bitmask with all category bits set to 1 (acts as an "any state" wildcard)
-    all_bits = (1 << len(categories)) - 1
-    n_nodes = len(nodes)
-    # Use dtype=object so Python big-ints support >64 categories without 64-bit overflow
-    known_bits = np.array([cat_to_bit[lbl] for lbl in known_labels], dtype=object)
+    write_csv(rows, os.path.join(args.save_dir, f"accuracy_{seg}_n{n}_ref-{ref_label}.csv"))
+    plot_accuracy_curves(rows, save_path=os.path.join(args.save_dir, f"accuracy_{seg}_n{n}_ref-{ref_label}.png"))
 
-    def count_transitions(bit_assignment):
-        # Initialize every node to all_bits; "Unknown" leaves remain all_bits so they
-        # match any neighbor without forcing artificial evolutionary transitions
-        masks = [all_bits] * n_nodes
-        for idx, bit in zip(known_indices, bit_assignment):
-            masks[idx] = int(bit)
 
-        transitions = 0
-        # Walk bottom-up in post-order (children are guaranteed to be computed before parents)
-        for idx, ch_list in enumerate(children_map):
-            if not ch_list:
-                continue  # Skip leaf nodes
-            cur = masks[ch_list[0]]
-            for c in ch_list[1:]:
-                # Bitwise AND (&) = set intersection; bitwise OR (|) = set union
-                inter = cur & masks[c]
-                if inter:
-                    cur = inter
-                else:
-                    cur = cur | masks[c]
-                    transitions += 1
-            masks[idx] = cur
-        return transitions
+def run_scaling(args, ids, seqs):
+    rng = np.random.default_rng(args.seed)
+    seg = args.segment.lower()
+    sizes = sorted({min(n, len(ids)) for n in args.sizes})
+    if sizes[-1] < max(args.sizes):
+        print(f"Only {len(ids)} sequences passed filtering; capping sizes at {len(ids)}.")
 
-    # Score the actual observed trait distribution on the tree
-    observed = count_transitions(known_bits)
+    rows = []
+    for n in sizes:
+        sub_ids, sub_seqs = subset(ids, seqs, n, rng)
+        best = None
+        for _ in range(args.repeats):
+            tracemalloc.start()
+            t0 = time.perf_counter()
+            D = kmer_distance_matrix(sub_seqs, k=args.k, sketch_size=args.sketch_size)
+            t1 = time.perf_counter()
+            neighbor_joining(sub_ids, D)
+            t2 = time.perf_counter()
+            _, peak = tracemalloc.get_traced_memory()
+            tracemalloc.stop()
+            run = (t1 - t0, t2 - t1, peak / (1024 * 1024))
+            if best is None or run[0] + run[1] < best[0] + best[1]:
+                best = run
+        rows.append(
+            {
+                "n_seqs": n,
+                "k": args.k,
+                "sketch_size": args.sketch_size if args.sketch_size else "exact",
+                "distance_time_sec": round(best[0], 6),
+                "nj_time_sec": round(best[1], 6),
+                "total_time_sec": round(best[0] + best[1], 6),
+                "peak_memory_mb": round(best[2], 4),
+            }
+        )
+        print(f"  N={n:>5}: Mash {best[0]:.3f}s, NJ {best[1]:.3f}s, peak {best[2]:.1f} MB", flush=True)
 
-    # Build the null distribution by randomly shuffling known labels across known leaves
-    rng = np.random.default_rng(seed)
-    null_scores = np.empty(n_permutations, dtype=float)
-    perm = known_bits.copy()
-    for p in range(n_permutations):
-        rng.shuffle(perm)
-        null_scores[p] = count_transitions(perm)
+    tag = f"k{args.k}" + (f"_s{args.sketch_size}" if args.sketch_size else "")
+    write_csv(rows, os.path.join(args.save_dir, f"scaling_{seg}_{tag}.csv"))
+    if len(rows) >= 2:
+        plot_scaling_curves(rows, save_path=os.path.join(args.save_dir, f"scaling_{seg}_{tag}.png"))
 
-    # Compute standardized effect size (z-score) and bounded Monte Carlo p-value
-    null_mean = float(null_scores.mean())
-    null_std = float(null_scores.std(ddof=1)) if n_permutations > 1 else 0.0
-    z_score = (observed - null_mean) / null_std if null_std > 0 else 0.0
-    p_value = float((np.sum(null_scores <= observed) + 1) / (n_permutations + 1))
 
-    return {
-        "n_known_leaves": len(known_indices),
-        "n_categories": len(categories),
-        "observed_transitions": int(observed),
-        "null_mean": null_mean,
-        "null_std": null_std,
-        "z_score": float(z_score),
-        "p_value": p_value,
-    }
+def run_segments(args):
+    run_segment_comparison(
+        segments=args.segments,
+        entries=args.entries,
+        api_key=args.api_key,
+        length_tolerance=args.tolerance,
+        data_dir=args.data_dir,
+        force_download=args.force_download,
+        distance=args.distance,
+        k=args.k,
+        sketch_size=args.sketch_size,
+        max_strains=args.max_strains,
+        min_strains=args.min_strains,
+        seed=args.seed,
+        permutations=args.permutations,
+        save_dir=args.save_dir,
+        plot=not args.count_strains,
+        count_only=args.count_strains,
+    )
+
+
+def main():
+    args = parse_args()
+    if args.mode == "segments":
+        run_segments(args)
+        return
+    ids, seqs = load_sequences(args)
+    if args.mode == "accuracy":
+        run_accuracy(args, ids, seqs)
+    else:
+        run_scaling(args, ids, seqs)
+
+
+if __name__ == "__main__":
+    main()

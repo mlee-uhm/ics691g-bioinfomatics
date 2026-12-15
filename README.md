@@ -1,14 +1,264 @@
 # H5Nx Alignment-Free Phylogenetics (Mash + Neighbor-Joining)
 
-A command-line bioinformatics pipeline written from scratch in Python to fetch homologous Influenza A (H5Nx) viral gene segments from NCBI Entrez, compute alignment-free Mash distances (exact and MinHash-sketched), reconstruct phylogenetic trees via Neighbor-Joining, and quantitatively evaluate tree accuracy, metadata clustering, and computational scaling.
+A command-line bioinformatics pipeline written from scratch in Python to fetch homologous
+Influenza A (H5Nx) viral gene segments from NCBI Entrez, compute alignment-free Mash
+distances (exact and MinHash-sketched), reconstruct phylogenetic trees via Neighbor-Joining,
+and quantitatively evaluate tree accuracy, metadata clustering, and computational scaling.
+
+ICS 691G final project — Michael Lee.
 
 ## Scientific & Algorithmic Hypotheses
 
-1. **Biological Clade Structure:** Within a single homologous Influenza A segment (e.g., Segment 4 hemagglutinin, ~1,700 bp), H5Nx isolates exhibit statistically significant phylogenetic clustering by geographic region and host species (quantified via Fitch parsimony transitions compared against a 1,000-permutation null distribution).
-2. **Alignment-Free Accuracy vs. $k$-mer & Sketch Size:** Short $k$-mers (e.g., $k=5$, only $4^5 = 1,024$ possible words) suffer severe random k-mer collisions on ~1.7 kb gene segments, degrading tree topology. Increasing $k$ to $11\text{–}15$ and using moderate MinHash sketch sizes ($s \ge 500$) substantially reduces normalized Robinson-Foulds (RF) distance relative to full k-mer or multiple-sequence-alignment (MSA) reference trees.
-3. **Computational Scaling on HPC (KOA):** As sequence count $N$ scales into the thousands, pairwise Mash distance computation scales as $O(N^2)$ while Neighbor-Joining tree reconstruction dominates total runtime at $O(N^3)$.
+1. **Biological Clade Structure:** Within a single homologous Influenza A segment (e.g.
+   Segment 4 hemagglutinin, ~1,700 bp), H5Nx isolates cluster by geographic region and host
+   species, quantified with Fitch parsimony transitions against a 1,000-permutation
+   (Maddison–Slatkin) null distribution.
+2. **Alignment-Free Accuracy vs. $k$ & Sketch Size:** Short $k$-mers (e.g. $k=5$, only
+   $4^5 = 1{,}024$ possible words) suffer random k-mer collisions on ~1.7 kb gene segments,
+   degrading tree topology. Increasing $k$ to $11\text{–}15$ and using moderate MinHash sketch
+   sizes ($s \ge 500$) reduces normalized Robinson–Foulds (RF) distance to the reference tree.
+   The reference tree here is the **exact pairwise edit-distance (Levenshtein) NJ tree**, not an
+   MSA tree; building a true MSA reference was out of scope for this project.
+3. **Computational Scaling on HPC (KOA):** As sequence count $N$ grows, pairwise Mash distance
+   computation scales as $O(N^2)$ while Neighbor-Joining reconstruction scales as $O(N^3)$ and
+   eventually dominates total runtime.
+4. **Segment Congruence (Reassortment Signal):** Influenza A has a segmented genome, so
+   different segments can have different histories. Building one tree per segment over the
+   *same* set of strains should give topologies that are correlated but not identical: the
+   polymerase complex segments (PB2, PB1, PA) and NP should agree with one another more
+   closely than either surface-glycoprotein segment (HA, NA) agrees with them, because
+   reassortment shuffles surface segments between internal-gene backbones. Measured as
+   pairwise normalized RF distance between per-segment trees, plus Spearman correlation of
+   the underlying distance matrices.
+
+Hypothesis 1 is tested by `main.py`, hypothesis 2 by `benchmark.py accuracy`,
+hypothesis 3 by `benchmark.py scaling`, and hypothesis 4 by `benchmark.py segments`.
 
 ## Installation
 
 ```bash
+python3 -m venv .venv
+source .venv/bin/activate
 pip install -r requirements.txt
+```
+
+### NCBI credentials (optional but recommended)
+
+Downloads work without credentials at NCBI's 3 requests/second limit. An API key raises that
+to 10 requests/second. Put them in a `.env` file in the project root (it is gitignored):
+
+```bash
+NCBI_API_KEY=your_key_here
+NCBI_EMAIL=you@hawaii.edu
+```
+
+Then `source .env` locally, or let `run_cpu.slurm` load it on Koa. A key is free from
+NCBI → Account Settings → API Key Management.
+
+## Data
+
+The `data/` directory ships empty: GenBank files are regenerated rather than committed.
+The first run of `main.py` or `benchmark.py` downloads what it needs into
+`data/h5n_<segment>_<entries>.gb`, using a **segment-specific** Entrez query, so a request for
+100 HA entries yields 100 HA records rather than a mixture of all eight segments.
+
+To force a fresh download over an existing file, pass `--force-download`.
+
+## Usage
+
+```bash
+# Default run: HA segment, 100 records, exact Mash k=11, interactive plots
+python main.py
+
+# Save figures and the Newick tree instead of opening windows
+python main.py --segment HA --entries 500 --k 11 --save-dir results/ha500
+
+# MinHash sketching instead of exact Jaccard
+python main.py --segment HA --entries 500 --k 11 --sketch-size 1000 --no-plot
+
+# Edit-distance tree (same CLI, different metric)
+python main.py --segment HA --entries 100 --distance edit --save-dir results/edit
+
+# Head-to-head Mash vs. edit distance, with RF topology comparison
+python main.py --segment HA --entries 100 --compare-edit --save-dir results/compare
+
+# Cross-segment comparison: one tree per segment on the strains they share
+python main.py --segment HA --compare-segments PB2 PB1 PA --entries 1000 --save-dir results/segments
+```
+
+Key options (`python main.py --help` for the full list):
+
+| Option | Meaning |
+| --- | --- |
+| `--segment` | One of PB2, PB1, PA, HA, NP, NA, MP, NS (default HA) |
+| `--entries` | Records to fetch/load before length filtering (default 100) |
+| `--distance` | `mash` (default) or `edit` |
+| `--k` | k-mer size, 1–31 (default 11) |
+| `--sketch-size` | MinHash sketch size; omit for exact Jaccard over all k-mers |
+| `--tolerance` | Length filter window around the median (default 0.15) |
+| `--permutations` | Fitch permutation count (default 1000) |
+| `--save-dir` | Write PNGs and a `.nwk` tree here instead of showing plots |
+| `--no-plot` | Skip plotting entirely |
+| `--compare-segments` | Build a tree per segment on shared strains and compare them (see below) |
+| `--count-strains` | With `--compare-segments`: print the strain overlap and stop |
+| `--max-strains` / `--min-strains` | Cap / require a minimum for the shared strain set |
+| `--data-file` | Use a specific GenBank file (with `--compare-segments`, its directory) |
+
+### Experiments
+
+```bash
+# Hypothesis 2: normalized RF vs. k and sketch size -> CSV + PNG in results/
+python benchmark.py accuracy --segment HA --n 200 \
+    --ks 5 7 9 11 13 15 17 21 --sketch-sizes 100 500 1000 exact
+
+# Hypothesis 3: runtime and peak memory vs. N -> CSV + PNG in results/
+python benchmark.py scaling --segment HA --sizes 100 250 500 1000 2000 --k 11
+
+# Hypothesis 4: one tree per segment on shared strains, compared pairwise -> CSVs + PNG
+python benchmark.py segments --segments PB2 PB1 PA HA NP NA MP NS --entries 2000 --k 11
+```
+
+`accuracy` builds the edit-distance reference tree once (the slow step, $O(N^2 L^2 / 64)$) and
+then sweeps every (k, sketch size) pair against it. `scaling` times the Mash distance matrix
+and Neighbor-Joining separately and plots them on log-log axes against $O(N^2)$ and $O(N^3)$
+reference slopes.
+
+### Cross-segment comparison (`main.py --compare-segments`, `benchmark.py segments`)
+
+Both entry points run the same code in `phylo/segment_compare.py`. Use `main.py
+--compare-segments` for an ad-hoc comparison next to a normal single-segment run, and
+`benchmark.py segments` as the experiment driver (it defaults to all eight segments and
+takes `--data-dir`).
+
+Robinson–Foulds distance is only meaningful between trees whose leaves carry the same
+labels, but the same isolate has a different accession in every segment. So this mode keys
+records by **strain name** (`/strain` on the GenBank source feature, falling back to the
+`A/host/place/id/year` pattern in the description), intersects the strain sets across the
+requested segments, and builds every tree over that shared set with the strain as the leaf
+label. Within a segment, when several accessions share a strain name the longest sequence
+wins, so a partial deposit cannot displace a full-length record.
+
+For each segment pair it reports:
+
+- **normalized RF distance** between the two topologies (0 = identical, 1 = no shared split), and
+- **Pearson / Spearman correlation** of the two pairwise distance matrices, which keeps the
+  branch-length information that RF discards.
+
+It also re-runs the Fitch host/geography test per segment on the shared strain set, so the
+clustering signal of Hypothesis 1 can be compared segment by segment on equal footing.
+
+| Option | Meaning |
+| --- | --- |
+| `--segments` | Segments to compare, `benchmark.py` only (default: all eight) |
+| `--entries` | Records to fetch per segment before filtering (default 1000) |
+| `--distance` | `mash` (default) or `edit` |
+| `--k`, `--sketch-size` | Mash settings, as in `main.py` |
+| `--count-strains` | Report the strain overlap and stop, without building trees |
+| `--max-strains` | Cap the shared set at a random subset of this size (`--seed` controls it) |
+| `--min-strains` | Abort if fewer strains are shared than this (default 4) |
+| `--permutations` | Fitch permutation count per segment (default 1000) |
+| `--data-dir` | Directory holding the per-segment GenBank files (default `data/`) |
+
+Outputs in `--save-dir`: `segments_rf_*.csv` (one row per segment pair),
+`segments_summary_*.csv` (per-segment sizes, timings and Fitch results),
+`segments_*.png` (the two heatmaps) and `segment_trees_*/` (one `.nwk` per segment plus
+`shared_strains.txt`, which maps each leaf label to its per-segment accessions).
+
+Note that the shared set is the *intersection* of per-segment downloads, so it is always
+smaller than `--entries`: raise `--entries` if too few strains survive, and compare fewer
+segments if the intersection collapses (each additional segment can only shrink it).
+
+Check the size of that intersection before paying for the trees with `--count-strains`,
+which downloads and parses the segments, prints how many strains each pair shares and how
+the all-segment intersection shrinks as each segment is added, then stops:
+
+```bash
+python benchmark.py segments --segments PB2 PB1 PA HA NP NA MP NS --entries 2000 --count-strains
+```
+
+The downloaded GenBank files stay in `data/`, so the real run right afterwards re-uses them
+instead of hitting NCBI again. With `--save-dir` the counts are also written to
+`segments_overlap_<segments>.csv`.
+
+## Running on Koa (UH HPC)
+
+```bash
+git clone <this repo> && cd ics691g-bioinfomatics
+python3 -m venv .venv && source .venv/bin/activate && pip install -r requirements.txt
+mkdir -p logs results            # sbatch will NOT create these, and the job fails without logs/
+sbatch run_cpu.slurm --segment HA --entries 2000 --k 11 --no-plot
+
+# Run the scaling experiment instead
+SCRIPT=benchmark.py sbatch run_cpu.slurm scaling --sizes 100 250 500 1000 2000
+
+# Or the cross-segment comparison
+SCRIPT=benchmark.py sbatch run_cpu.slurm segments --segments PB2 PB1 PA HA NP NA MP NS --entries 2000
+```
+
+`run_cpu.slurm` submits to a CPU partition: the pipeline is pure NumPy/SciPy and never touches
+a GPU, so requesting one only lengthens the queue wait. It runs from `$SLURM_SUBMIT_DIR`, sets
+`MPLBACKEND=Agg`, pins BLAS threads to the allocated CPUs, loads `.env` if present, and writes
+output to `results/$SLURM_JOB_ID/`. Logs land in `logs/<job-name>_<job-id>.out`.
+
+## Repository Layout
+
+```
+main.py             CLI: download -> filter -> distance -> NJ -> Fitch test -> plots
+benchmark.py        Experiment driver: `accuracy` (H2), `scaling` (H3) and `segments` (H4)
+                    subcommands
+run_cpu.slurm       Koa batch script (CPU partition)
+phylo/
+  config.py           Segment definitions, Entrez query builder, defaults
+  data_loader.py      Batched Entrez download with retries; GenBank parsing, segment
+                      verification, length filtering, host/geo/strain metadata extraction
+  kmer_distance.py    Base-4 k-mer encoding; exact Jaccard (sparse) and bottom-s MinHash;
+                      Mash distance D = -ln(2J/(1+J))/k
+  edit_distance.py    Myers bit-parallel Levenshtein distance matrix
+  neighbor_joining.py Saitou-Nei Neighbor-Joining, O(N^3), with Newick serialization
+  metrics.py          Newick parser, unrooted Robinson-Foulds, Fitch parsimony +
+                      Maddison-Slatkin permutation test
+  segment_compare.py  Strain matching across segments, per-segment trees on a shared leaf
+                      set, pairwise RF + distance-matrix correlation
+  plot_tree.py        Metadata-colored tree figures, scaling curves, accuracy curves,
+                      cross-segment heatmaps
+data/               Downloaded GenBank files (gitignored)
+Midterm_Checkpoint.ipynb   Midterm notebook snapshot (k=5, unfiltered 100-record toy set)
+```
+
+## Method Notes & Caveats
+
+- **k-mers are not canonicalized.** Distances use the strand as deposited in GenBank, which is
+  consistent across same-segment influenza records. Reference Mash canonicalizes k-mers with
+  their reverse complement; that matters for assemblies of mixed orientation, not here.
+- **Unknown metadata is excluded** from the Fitch tests. Records with no `host` or
+  `geo_loc_name` qualifier are labeled `Unknown_*` by the loader and dropped from both the
+  observed score and the permutation null, so missing data cannot inflate or deflate clustering.
+- **Peak memory is measured with `tracemalloc`,** which tracks Python-level allocations. The
+  edit-distance path stores one Python big-int per sequence and so reports far less memory than
+  the NumPy/SciPy Mash path, even though its runtime is orders of magnitude worse. Compare the
+  two on runtime, not on reported memory.
+- **Cross-segment matching is by strain name, not by accession.** Records whose strain cannot
+  be parsed are dropped from the segment comparison, and a strain is only used when every
+  requested segment has it. Comparing all eight segments therefore uses far fewer isolates
+  than comparing two or three.
+- **A high RF between two segment trees is not proof of reassortment.** Shorter segments (MP,
+  NS, ~1 kb) carry fewer informative sites, so some of their disagreement is estimation noise
+  rather than a real difference in history. The distance-matrix correlation is the gentler
+  statistic to quote alongside RF, and comparing segments of similar length is the fairer
+  test of Hypothesis 4.
+- **Length filtering** keeps records within `--tolerance` of the median length, which removes
+  partial CDS entries that would otherwise dominate edit distances.
+- **The Monte Carlo p-value** is `(#null <= observed + 1) / (permutations + 1)`, so the smallest
+  reportable p-value with 1,000 permutations is 1/1001.
+
+## References
+
+- Ondov, B.D. et al. (2016). Mash: fast genome and metagenome distance estimation using MinHash.
+  *Genome Biology* 17:132.
+- Saitou, N. & Nei, M. (1987). The neighbor-joining method. *Molecular Biology and Evolution* 4(4).
+- Myers, G. (1999). A fast bit-vector algorithm for approximate string matching based on dynamic
+  programming. *Journal of the ACM* 46(3).
+- Maddison, W.P. & Slatkin, M. (1991). Null models for the number of evolutionary steps in a
+  character on a phylogenetic tree. *Evolution* 45(5).
+- Robinson, D.F. & Foulds, L.R. (1981). Comparison of phylogenetic trees. *Mathematical
+  Biosciences* 53(1-2).

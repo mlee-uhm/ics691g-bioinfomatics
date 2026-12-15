@@ -29,6 +29,45 @@ def _extract_source_metadata(rec):
     return host, geo, year
 
 
+# Influenza strain names look like A/chicken/Iowa/22-003125-001/2022, sometimes with a
+# trailing subtype in parentheses. Used to pair the same isolate across genome segments.
+_STRAIN_RE = re.compile(r"\b([AB]/[^()\[\],;]*?/(?:19|20)\d{2}(?:-\d+)?)", re.IGNORECASE)
+
+
+def extract_strain(rec):
+    """Return a normalized strain name for a GenBank record, or None if it has none.
+
+    Prefers the source feature's /strain (or /isolate) qualifier and falls back to the
+    strain pattern inside the record description. The returned name is the key used to
+    match the same isolate across different genome segments, so it is case-folded and
+    stripped of whitespace.
+    """
+    raw = None
+    for feat in rec.features:
+        if feat.type == "source":
+            for qual in ("strain", "isolate"):
+                if qual in feat.qualifiers:
+                    raw = feat.qualifiers[qual][0]
+                    break
+            break
+
+    if not raw:
+        match = _STRAIN_RE.search(rec.description)
+        if match:
+            raw = match.group(1)
+
+    if not raw:
+        return None
+
+    name = raw.strip()
+    # Drop a trailing subtype such as "(H5N1)" and collapse internal whitespace
+    name = re.sub(r"\s*\([^)]*\)\s*$", "", name)
+    name = re.sub(r"\s+", " ", name).strip()
+    if not name or name.lower() in ("unknown", "n/a", "none"):
+        return None
+    return name.lower()
+
+
 def _summarize_genbank_file(path):
     """Scan a downloaded GenBank file once to collect summary statistics for the file header."""
     record_count = 0
@@ -128,16 +167,21 @@ def download_h5n_data(
         )
         return
 
-    # Check for an API key and valid entry count
-    if not api_key:
-        raise ValueError("An NCBI API key is required to download from Entrez.")
     if entries <= 0:
         raise ValueError("Entries must be a positive integer.")
 
-    Entrez.api_key = api_key
+    # An API key is optional: NCBI allows 10 requests/s with a key and 3 requests/s without
+    if api_key:
+        Entrez.api_key = api_key
+        delay = 0.12
+    else:
+        print("No NCBI_API_KEY set; downloading at NCBI's slower 3 requests/second limit.")
+        delay = 0.34
     ncbi_email = os.getenv("NCBI_EMAIL")
     if ncbi_email:
         Entrez.email = ncbi_email
+    else:
+        print("Tip: set NCBI_EMAIL so NCBI can contact you about heavy usage instead of blocking.")
 
     # Make a data directory if it doesn't already exist
     parent_dir = os.path.dirname(output_path)
@@ -146,7 +190,6 @@ def download_h5n_data(
 
     raw_temp_path = f"{output_path}.raw.tmp"
     final_temp_path = f"{output_path}.tmp"
-    delay = 0.12  # Safely under NCBI's 10 requests/second limit with an API key
     t_start = time.perf_counter()
 
     with warnings.catch_warnings():
@@ -284,21 +327,28 @@ def _matches_segment(rec, segment):
     return any(kw in desc for kw in target_kws)
 
 
-def load_genbank(path, segment=config.DEFAULT_SEGMENT, max_records=None, length_tolerance=0.15):
+def load_segment_records(
+    path, segment=config.DEFAULT_SEGMENT, max_records=None, length_tolerance=0.15, verbose=True
+):
     """
-    Load and filter homologous sequences and metadata from a local GenBank file.
+    Load one segment's records from a GenBank file, filtered to homologous full-length entries.
+
+    This is the record-level loader behind `load_genbank`; it additionally keeps the strain
+    name of each record, which is what lets the same isolate be matched across segments.
 
     Returns:
-        Tuple of (ids, seqs, host_by_id, geo_by_id, length_stats).
+        Tuple of (records, length_stats), where records is a list of dicts with keys
+        id, strain, seq, host, geo, year.
     """
     seg = segment.upper()
     if seg not in config.SEGMENTS:
         raise ValueError(f"Unknown segment '{segment}'. Choose from: {list(config.SEGMENTS)}")
 
     # Print embedded download metadata if present (useful in Slurm .out logs on cached runs)
-    header = read_download_metadata(path)
-    if header:
-        print(header)
+    if verbose:
+        header = read_download_metadata(path)
+        if header:
+            print(header)
 
     records = []
     seen_ids = set()
@@ -330,34 +380,60 @@ def load_genbank(path, segment=config.DEFAULT_SEGMENT, max_records=None, length_
             f"([{lo:.0f}, {hi:.0f}] bp around median {median_raw:.0f} bp)."
         )
 
-    ids, seqs, host_by_id, geo_by_id = [], [], {}, {}
+    entries = []
     host_counts, geo_counts = Counter(), Counter()
     for rec in records:
-        host, geo, _ = _extract_source_metadata(rec)
-        ids.append(rec.id)
-        seqs.append(str(rec.seq).upper())
-        host_by_id[rec.id] = host
-        geo_by_id[rec.id] = geo
+        host, geo, year = _extract_source_metadata(rec)
+        entries.append(
+            {
+                "id": rec.id,
+                "strain": extract_strain(rec),
+                "seq": str(rec.seq).upper(),
+                "host": host,
+                "geo": geo,
+                "year": year,
+            }
+        )
         host_counts[host] += 1
         geo_counts[geo] += 1
 
-    kept_lengths = np.array([len(s) for s in seqs], dtype=int)
+    kept_lengths = np.array([len(e["seq"]) for e in entries], dtype=int)
     length_stats = {
         "segment": seg,
         "scanned": total_scanned,
-        "count": len(ids),
+        "count": len(entries),
         "min_bp": int(kept_lengths.min()),
         "median_bp": float(np.median(kept_lengths)),
         "mean_bp": float(kept_lengths.mean()),
         "max_bp": int(kept_lengths.max()),
+        "with_strain": sum(1 for e in entries if e["strain"]),
     }
 
-    print(
-        f"Kept {length_stats['count']} {seg} sequences "
-        f"(scanned {total_scanned}; length min={length_stats['min_bp']} bp, "
-        f"median={length_stats['median_bp']:.0f} bp, max={length_stats['max_bp']} bp)."
-    )
-    print(f"Filtered Hosts   : {len(host_counts)} unique | Top: {_format_top_counts(host_counts.most_common(5))}")
-    print(f"Filtered Regions : {len(geo_counts)} unique | Top: {_format_top_counts(geo_counts.most_common(5))}")
+    if verbose:
+        print(
+            f"Kept {length_stats['count']} {seg} sequences "
+            f"(scanned {total_scanned}; length min={length_stats['min_bp']} bp, "
+            f"median={length_stats['median_bp']:.0f} bp, max={length_stats['max_bp']} bp; "
+            f"{length_stats['with_strain']} with a parsable strain name)."
+        )
+        print(f"Filtered Hosts   : {len(host_counts)} unique | Top: {_format_top_counts(host_counts.most_common(5))}")
+        print(f"Filtered Regions : {len(geo_counts)} unique | Top: {_format_top_counts(geo_counts.most_common(5))}")
 
+    return entries, length_stats
+
+
+def load_genbank(path, segment=config.DEFAULT_SEGMENT, max_records=None, length_tolerance=0.15):
+    """
+    Load and filter homologous sequences and metadata from a local GenBank file.
+
+    Returns:
+        Tuple of (ids, seqs, host_by_id, geo_by_id, length_stats).
+    """
+    entries, length_stats = load_segment_records(
+        path, segment=segment, max_records=max_records, length_tolerance=length_tolerance
+    )
+    ids = [e["id"] for e in entries]
+    seqs = [e["seq"] for e in entries]
+    host_by_id = {e["id"]: e["host"] for e in entries}
+    geo_by_id = {e["id"]: e["geo"] for e in entries}
     return ids, seqs, host_by_id, geo_by_id, length_stats

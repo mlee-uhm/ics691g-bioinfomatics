@@ -260,8 +260,12 @@ def fitch_parsimony_test(
         if val is None:
             continue
         sval = str(val).strip()
-        if sval.lower() not in ignore_set:
-            clean_traits[seq_id] = sval
+        low = sval.lower()
+        # Skip missing metadata, including the loader's "Unknown_Host"/"Unknown_Region"
+        # placeholders, so unknowns are never scored as a real trait state
+        if low in ignore_set or low.startswith("unknown"):
+            continue
+        clean_traits[seq_id] = sval
 
     root = parse_newick(newick_str)
     leaf_entries, ops, total_nodes = _compile_active_topology(root, clean_traits)

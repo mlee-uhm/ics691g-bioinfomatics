@@ -75,7 +75,7 @@ def plot_tree(
     else:
         plt.show()
 
-# 
+
 def plot_scaling_curves(results, save_path=None):
     """
     Plot empirical runtime (Mash O(N^2) vs NJ O(N^3)) and peak memory on log-log axes
@@ -119,5 +119,105 @@ def plot_scaling_curves(results, save_path=None):
         plt.savefig(save_path, dpi=300, bbox_inches="tight")
         plt.close(fig)
         print(f"Saved scaling plot to {save_path}")
+    else:
+        plt.show()
+
+def plot_segment_comparison(
+    segments,
+    rf_matrix,
+    corr_matrix=None,
+    corr_label="Spearman rho (distance matrices)",
+    title="Cross-Segment Tree Comparison",
+    save_path=None,
+):
+    """
+    Heatmap of pairwise normalized Robinson-Foulds distance between per-segment trees,
+    optionally beside a matrix-correlation heatmap of the same segment pairs.
+    """
+    panels = 1 if corr_matrix is None else 2
+    fig, axes = plt.subplots(1, panels, figsize=(6.5 * panels, 5.6), squeeze=False)
+    axes = axes[0]
+
+    specs = [(axes[0], np.asarray(rf_matrix), "Normalized RF distance", "magma_r", 0.0, None)]
+    if corr_matrix is not None:
+        specs.append((axes[1], np.asarray(corr_matrix), corr_label, "viridis", None, 1.0))
+
+    for ax, mat, label, cmap, vmin, vmax in specs:
+        finite = mat[np.isfinite(mat)]
+        lo = vmin if vmin is not None else (float(finite.min()) if finite.size else 0.0)
+        hi = vmax if vmax is not None else (float(finite.max()) if finite.size else 1.0)
+        if hi <= lo:
+            hi = lo + 1e-9
+        im = ax.imshow(mat, cmap=cmap, vmin=lo, vmax=hi)
+        ax.set_xticks(range(len(segments)), segments, rotation=45, ha="right")
+        ax.set_yticks(range(len(segments)), segments)
+        ax.set_title(label)
+        # Annotate each cell, switching text color on dark backgrounds
+        span = hi - lo
+        for i in range(len(segments)):
+            for j in range(len(segments)):
+                val = mat[i, j]
+                if not np.isfinite(val):
+                    continue
+                shade = (val - lo) / span
+                ax.text(
+                    j,
+                    i,
+                    f"{val:.2f}",
+                    ha="center",
+                    va="center",
+                    fontsize=8,
+                    color="white" if shade > 0.6 else "black",
+                )
+        fig.colorbar(im, ax=ax, fraction=0.046, pad=0.04)
+
+    fig.suptitle(title)
+    plt.tight_layout()
+
+    if save_path:
+        parent = os.path.dirname(save_path)
+        if parent:
+            os.makedirs(parent, exist_ok=True)
+        plt.savefig(save_path, dpi=300, bbox_inches="tight")
+        plt.close(fig)
+        print(f"Saved segment comparison plot to {save_path}")
+    else:
+        plt.show()
+
+
+def plot_accuracy_curves(results, save_path=None):
+    """
+    Plot normalized Robinson-Foulds distance to the reference tree against k-mer size,
+    with one line per sketch size (exact Jaccard shown as "exact").
+    """
+    by_sketch = {}
+    for r in results:
+        by_sketch.setdefault(r["sketch_size"], []).append((r["k"], r["normalized_rf"]))
+
+    # Put "exact" last so the legend reads from smallest to largest sketch
+    def order(key):
+        return (key == "exact", int(key) if key != "exact" else 0)
+
+    fig, ax = plt.subplots(figsize=(8, 5))
+    for sketch in sorted(by_sketch, key=order):
+        pts = sorted(by_sketch[sketch])
+        label = "exact (all k-mers)" if sketch == "exact" else f"s = {sketch}"
+        ax.plot([p[0] for p in pts], [p[1] for p in pts], "o-", label=label)
+
+    ax.set_xlabel("k-mer size (k)")
+    ax.set_ylabel("Normalized RF distance to reference tree")
+    ax.set_title("Mash Tree Accuracy vs. k and Sketch Size")
+    ax.set_ylim(bottom=0)
+    ax.grid(True, alpha=0.3)
+    ax.legend(title="Sketch size")
+    plt.tight_layout()
+
+    if save_path:
+        parent = os.path.dirname(save_path)
+        if parent:
+            os.makedirs(parent, exist_ok=True)
+        plt.savefig(save_path, dpi=300, bbox_inches="tight")
+        plt.close(fig)
+        print(f"Saved accuracy plot to {save_path}")
     else:
         plt.show()

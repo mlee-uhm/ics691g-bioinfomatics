@@ -1,5 +1,22 @@
-__pycache__/
-*.pyc
+# Secrets
 .env
+
+# Environments
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+
+# Downloaded data (regenerate with main.py / benchmark.py)
+data/*.gb
+*.tmp
+
+# Run outputs
 results/
-data/*.tmp
+logs/
+*.nwk
+*.png
+
+# Notebook/editor cruft
+.ipynb_checkpoints/
+.DS_Store

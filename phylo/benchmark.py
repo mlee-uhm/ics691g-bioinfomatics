@@ -30,10 +30,14 @@ def run_distance_pipeline(name, dist_fn, sequences, seq_ids, nj_fn):
     }
 
 
-def compare_mash_vs_edit(sequences, seq_ids, host_by_id, geo_by_id, mash_fn, nj_fn, k=21, permutations=1000):
+def compare_mash_vs_edit(
+    sequences, seq_ids, host_by_id, geo_by_id, mash_fn, nj_fn, k=11, sketch_size=None, permutations=1000
+):
+    """Run Mash and edit-distance NJ pipelines on the same sequences and compare speed and topology."""
+    mash_label = f"Mash (k={k})" if sketch_size is None else f"Mash (k={k},s={sketch_size})"
     mash_res = run_distance_pipeline(
-        f"Mash (k={k})",
-        lambda seqs: mash_fn(seqs, k=k),
+        mash_label,
+        lambda seqs: mash_fn(seqs, k=k, sketch_size=sketch_size),
         sequences,
         seq_ids,
         nj_fn,
@@ -50,10 +54,10 @@ def compare_mash_vs_edit(sequences, seq_ids, host_by_id, geo_by_id, mash_fn, nj_
     speedup = edit_res["dist_time"] / mash_res["dist_time"] if mash_res["dist_time"] > 0 else float("inf")
 
     print("\n=== Mash vs. Edit Distance Comparison ===")
-    print(f"{'Method':<16} {'Dist (s)':>10} {'NJ (s)':>10} {'Total (s)':>10} {'Peak MB':>10}")
+    print(f"{'Method':<20} {'Dist (s)':>10} {'NJ (s)':>10} {'Total (s)':>10} {'Peak MB':>10}")
     for res in (mash_res, edit_res):
         print(
-            f"{res['name']:<16} {res['dist_time']:>10.4f} {res['nj_time']:>10.4f} "
+            f"{res['name']:<20} {res['dist_time']:>10.4f} {res['nj_time']:>10.4f} "
             f"{res['total_time']:>10.4f} {res['peak_mb']:>10.2f}"
         )
     print(f"Distance Matrix Speedup (Mash vs Edit): {speedup:.2f}x")
