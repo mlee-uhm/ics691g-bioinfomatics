@@ -1,6 +1,9 @@
+from collections import Counter
+from datetime import datetime, timezone
 import http.client
 import os
 import re
+import shutil
 import time
 import warnings
 from urllib.error import HTTPError, URLError
@@ -8,7 +11,105 @@ from urllib.error import HTTPError, URLError
 import numpy as np
 from Bio import Entrez, SeqIO
 
-import config
+import phylo.config as config
+
+def _extract_source_metadata(rec):
+    """Extract host, country/region, and collection year from a GenBank record's source feature."""
+    host, geo, year = "Unknown_Host", "Unknown_Region", None
+    for feat in rec.features:
+        if feat.type == "source":
+            host = feat.qualifiers.get("host", [host])[0]
+            raw_geo = feat.qualifiers.get("geo_loc_name", feat.qualifiers.get("country", [geo]))[0]
+            geo = raw_geo.split(":")[0].strip()
+            raw_date = feat.qualifiers.get("collection_date", [""])[0]
+            year_match = re.search(r"\b((?:19|20)\d{2})\b", raw_date)
+            if year_match:
+                year = int(year_match.group(1))
+            break
+    return host, geo, year
+
+
+def _summarize_genbank_file(path):
+    """Scan a downloaded GenBank file once to collect summary statistics for the file header."""
+    record_count = 0
+    lengths = []
+    hosts = Counter()
+    geos = Counter()
+    years = []
+
+    for rec in SeqIO.parse(path, "genbank"):
+        record_count += 1
+        lengths.append(len(rec.seq))
+        host, geo, year = _extract_source_metadata(rec)
+        hosts[host] += 1
+        geos[geo] += 1
+        if year is not None:
+            years.append(year)
+
+    length_arr = np.array(lengths, dtype=int) if lengths else np.array([0], dtype=int)
+    return {
+        "record_count": record_count,
+        "min_bp": int(length_arr.min()),
+        "median_bp": float(np.median(length_arr)),
+        "max_bp": int(length_arr.max()),
+        "unique_hosts": len(hosts),
+        "top_hosts": hosts.most_common(5),
+        "unique_geos": len(geos),
+        "top_geos": geos.most_common(5),
+        "year_range": f"{min(years)}-{max(years)}" if years else "Unknown",
+    }
+
+
+def _format_top_counts(counter_items):
+    if not counter_items:
+        return "None"
+    return ", ".join(f"{name} ({count})" for name, count in counter_items)
+
+
+def _build_metadata_header(
+    *,
+    search_term,
+    available,
+    requested,
+    summary,
+    elapsed_sec,
+    file_size_mb,
+):
+    """Build a GenBank-safe preamble header (no line starts with 'LOCUS')."""
+    timestamp = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+    lines = [
+        "================================================================================",
+        "NCBI GENBANK DOWNLOAD METADATA",
+        "--------------------------------------------------------------------------------",
+        f"Downloaded (UTC)  : {timestamp}",
+        f"Search Term       : {search_term}",
+        f"NCBI Matches      : {available}",
+        f"Requested Entries : {requested}",
+        f"Records Written   : {summary['record_count']}",
+        f"Download Time     : {elapsed_sec:.2f} s",
+        f"Payload Size      : {file_size_mb:.2f} MB",
+        f"Sequence Lengths  : min={summary['min_bp']} bp, median={summary['median_bp']:.0f} bp, max={summary['max_bp']} bp",
+        f"Collection Years  : {summary['year_range']}",
+        f"Unique Hosts      : {summary['unique_hosts']} | Top: {_format_top_counts(summary['top_hosts'])}",
+        f"Unique Regions    : {summary['unique_geos']} | Top: {_format_top_counts(summary['top_geos'])}",
+        "================================================================================",
+        "",
+    ]
+    return "\n".join(lines) + "\n"
+
+
+def read_download_metadata(path, max_lines=40):
+    """Read and return the preamble header before the first LOCUS record, if present."""
+    header_lines = []
+    with open(path, "r", encoding="utf-8", errors="replace") as f:
+        for _ in range(max_lines):
+            line = f.readline()
+            if not line or line.startswith("LOCUS"):
+                break
+            header_lines.append(line.rstrip("\n"))
+    text = "\n".join(header_lines).strip()
+    return text or None
+
 
 def download_h5n_data(
     api_key,
@@ -27,25 +128,28 @@ def download_h5n_data(
         )
         return
 
-    # Check for an API key and if we have entries
+    # Check for an API key and valid entry count
     if not api_key:
         raise ValueError("An NCBI API key is required to download from Entrez.")
     if entries <= 0:
         raise ValueError("Entries must be a positive integer.")
 
     Entrez.api_key = api_key
+    ncbi_email = os.getenv("NCBI_EMAIL")
+    if ncbi_email:
+        Entrez.email = ncbi_email
 
     # Make a data directory if it doesn't already exist
     parent_dir = os.path.dirname(output_path)
     if parent_dir:
         os.makedirs(parent_dir, exist_ok=True)
 
-    temp_path = f"{output_path}.tmp"
+    raw_temp_path = f"{output_path}.raw.tmp"
+    final_temp_path = f"{output_path}.tmp"
     delay = 0.12  # Safely under NCBI's 10 requests/second limit with an API key
+    t_start = time.perf_counter()
 
-    # Check for warnings
     with warnings.catch_warnings():
-    
         warnings.filterwarnings(
             "ignore",
             message="Email address is not specified.*",
@@ -71,20 +175,16 @@ def download_h5n_data(
             f"Found {available} matching records; downloading {total} in batches of {batch_size}..."
         )
 
-        try: # Write data to file
-            with open(temp_path, "w", encoding="utf-8") as f:
-                # Download the data in batches
+        try:
+            with open(raw_temp_path, "w", encoding="utf-8") as f:
                 for start in range(0, total, batch_size):
-                    # Log
                     current_batch = min(batch_size, total - start)
                     end = start + current_batch
                     print(f"  Fetching records {start + 1}–{end} of {total}...")
 
                     gb_data = None
-
-                    # Attempt to actually download the data
                     for attempt in range(1, max_retries + 1):
-                        try: # Check for a network error
+                        try:
                             with Entrez.efetch(
                                 db="nucleotide",
                                 rettype="gb",
@@ -96,9 +196,7 @@ def download_h5n_data(
                             ) as fetch_handle:
                                 gb_data = fetch_handle.read()
                             break
-
-                        # Wait and try again in the case of an error
-                        except (HTTPError, URLError, http.client.IncompleteRead, OSError) as err: 
+                        except (HTTPError, URLError, http.client.IncompleteRead, OSError) as err:
                             if attempt == max_retries:
                                 raise RuntimeError(
                                     f"Failed to fetch records {start + 1}–{end} after {max_retries} attempts."
@@ -107,24 +205,42 @@ def download_h5n_data(
                             print(f"  Request error ({err}); retrying in {wait}s...")
                             time.sleep(wait)
 
-                    # Ensure data ends with newline, so that it doesn't distrupt next batch
                     if gb_data:
                         if not gb_data.endswith("\n"):
                             gb_data += "\n"
                         f.write(gb_data)
 
-                    # Do the next batch after a delay
                     if end < total:
                         time.sleep(delay)
 
-            # Change it from a temp file once completed with the download
-            os.replace(temp_path, output_path)
+            # Summarize downloaded data and prepend metadata header to final output file
+            elapsed_sec = time.perf_counter() - t_start
+            file_size_mb = os.path.getsize(raw_temp_path) / (1024 * 1024)
+            summary = _summarize_genbank_file(raw_temp_path)
+            header = _build_metadata_header(
+                search_term=search_term,
+                available=available,
+                requested=entries,
+                summary=summary,
+                elapsed_sec=elapsed_sec,
+                file_size_mb=file_size_mb,
+            )
+
+            with open(final_temp_path, "w", encoding="utf-8") as out_f:
+                out_f.write(header)
+                with open(raw_temp_path, "r", encoding="utf-8") as raw_f:
+                    shutil.copyfileobj(raw_f, out_f)
+
+            os.replace(final_temp_path, output_path)
             print(f"Data downloaded successfully to {output_path}!")
 
-        except Exception: # In case of a failed download, remove the file
-            if os.path.exists(temp_path):
-                os.remove(temp_path)
+        except Exception:
+            if os.path.exists(final_temp_path):
+                os.remove(final_temp_path)
             raise
+        finally:
+            if os.path.exists(raw_temp_path):
+                os.remove(raw_temp_path)
 
 
 def _matches_segment(rec, segment):
@@ -136,7 +252,6 @@ def _matches_segment(rec, segment):
     target_num = spec["segment_num"]
     target_kws = spec["keywords"]
 
-    # Check the source/segement section of the header
     for feat in rec.features:
         if feat.type == "source" and "segment" in feat.qualifiers:
             raw_seg = feat.qualifiers["segment"][0].strip()
@@ -146,7 +261,6 @@ def _matches_segment(rec, segment):
             if raw_seg.upper() == segment:
                 return True
 
-    # Check the CDS section of the header
     cds_products = [
         p.lower()
         for feat in rec.features
@@ -156,14 +270,12 @@ def _matches_segment(rec, segment):
     if cds_products:
         if any(kw in prod for prod in cds_products for kw in target_kws):
             return True
-        # Reject if CDS explicitly names another segment's gene product
         for other_seg, other_spec in config.SEGMENTS.items():
             if other_seg != segment and any(
                 kw in prod for prod in cds_products for kw in other_spec["keywords"]
             ):
                 return False
 
-    # Check the record description (only when no conflicting segment tag appears)
     desc = rec.description.lower()
     seg_match = re.search(r"segment\s+([1-8])\b", desc)
     if seg_match:
@@ -179,62 +291,56 @@ def load_genbank(path, segment=config.DEFAULT_SEGMENT, max_records=None, length_
     Returns:
         Tuple of (ids, seqs, host_by_id, geo_by_id, length_stats).
     """
-    # Check if the segments are from 1-8
     seg = segment.upper()
     if seg not in config.SEGMENTS:
         raise ValueError(f"Unknown segment '{segment}'. Choose from: {list(config.SEGMENTS)}")
+
+    # Print embedded download metadata if present (useful in Slurm .out logs on cached runs)
+    header = read_download_metadata(path)
+    if header:
+        print(header)
 
     records = []
     seen_ids = set()
     total_scanned = 0
 
-    
     for rec in SeqIO.parse(path, "genbank"):
         total_scanned += 1
-        if rec.id in seen_ids: # Check if we have already seen it, to avoid duplicates
+        if rec.id in seen_ids:
             continue
-        if _matches_segment(rec, seg): # Keep track of the ones we have seen
+        if _matches_segment(rec, seg):
             records.append(rec)
             seen_ids.add(rec.id)
-            if max_records is not None and len(records) >= max_records: # Stop early
+            if max_records is not None and len(records) >= max_records:
                 break
 
-    # Check to make sure we have records
     if not records:
         raise ValueError(
             f"No records matched segment '{seg}' out of {total_scanned} records in {path}."
         )
 
-    # Remove partial fragments
     raw_lengths = np.array([len(r.seq) for r in records], dtype=float)
     median_raw = float(np.median(raw_lengths))
     lo, hi = median_raw * (1.0 - length_tolerance), median_raw * (1.0 + length_tolerance)
     records = [r for r in records if lo <= len(r.seq) <= hi]
 
-    # Ensure we have at least 2 sequences to compare them
     if len(records) < 2:
         raise ValueError(
             f"Fewer than 2 sequences remained after length filtering "
             f"([{lo:.0f}, {hi:.0f}] bp around median {median_raw:.0f} bp)."
         )
 
-    # Extract information from header
     ids, seqs, host_by_id, geo_by_id = [], [], {}, {}
+    host_counts, geo_counts = Counter(), Counter()
     for rec in records:
-        host, geo = "Unknown_Host", "Unknown_Region" # Default to unknown
-        for feat in rec.features:
-            if feat.type == "source": # Update the values, since source has info
-                host = feat.qualifiers.get("host", [host])[0]
-                geo = feat.qualifiers.get("geo_loc_name", feat.qualifiers.get("country", [geo]))[0]
-                geo = geo.split(":")[0].strip()
-                break
-        # Update our information
+        host, geo, _ = _extract_source_metadata(rec)
         ids.append(rec.id)
         seqs.append(str(rec.seq).upper())
         host_by_id[rec.id] = host
         geo_by_id[rec.id] = geo
+        host_counts[host] += 1
+        geo_counts[geo] += 1
 
-    # Calculate statistics on the cleaned data
     kept_lengths = np.array([len(s) for s in seqs], dtype=int)
     length_stats = {
         "segment": seg,
@@ -246,12 +352,12 @@ def load_genbank(path, segment=config.DEFAULT_SEGMENT, max_records=None, length_
         "max_bp": int(kept_lengths.max()),
     }
 
-    # Display results of the data
     print(
         f"Kept {length_stats['count']} {seg} sequences "
         f"(scanned {total_scanned}; length min={length_stats['min_bp']} bp, "
         f"median={length_stats['median_bp']:.0f} bp, max={length_stats['max_bp']} bp)."
     )
+    print(f"Filtered Hosts   : {len(host_counts)} unique | Top: {_format_top_counts(host_counts.most_common(5))}")
+    print(f"Filtered Regions : {len(geo_counts)} unique | Top: {_format_top_counts(geo_counts.most_common(5))}")
 
-    # Return the information
     return ids, seqs, host_by_id, geo_by_id, length_stats
