@@ -51,20 +51,24 @@ def neighbor_joining(labels, matrix, clamp_negative=True):
     Returns:
         Root Node of the tree.
     """
+    # Ensure that the labels and matrix are correct
     _validate(labels, matrix)
 
+    # Create the D matrix
     D = np.array(matrix, dtype=float)
     nodes = [Node(name) for name in labels]
     counter = 0
 
+    # Repeat until there are only two nodes left
     while len(nodes) > 2:
         n = len(nodes)
         r = D.sum(axis=1)
 
-        # Compute Q-matrix (D*)
+        # Compute D* matrix
         D_star = (n - 2) * D - r[:, None] - r[None, :]
         D_star[np.tril_indices(n)] = np.inf
 
+        # Find the indicies of the nodes we are going to merge
         i, j = np.unravel_index(np.argmin(D_star), D_star.shape)
         dij = D[i, j]
 
@@ -84,16 +88,20 @@ def neighbor_joining(labels, matrix, clamp_negative=True):
         keep = [k for k in range(n) if k not in (i, j)]
         new_row = np.maximum(0.0, 0.5 * (D[i, keep] + D[j, keep] - dij))
 
+        # Reconstruct D with the new node (D')
         m = len(keep)
-        D_next = np.zeros((m + 1, m + 1), dtype=float)
-        D_next[:m, :m] = D[np.ix_(keep, keep)]
-        D_next[m, :m] = new_row
-        D_next[:m, m] = new_row
-        D = D_next
+        D_prime = np.zeros((m + 1, m + 1), dtype=float)
+        D_prime[:m, :m] = D[np.ix_(keep, keep)]
+        D_prime[m, :m] = new_row
+        D_prime[:m, m] = new_row
+        D = D_prime
 
+        # Create new node
         u = Node(f"u{counter}", [(nodes[i], li), (nodes[j], lj)])
         counter += 1
         nodes = [nodes[k] for k in keep] + [u]
 
+    # Place root in between the last two nodes
     half = max(0.0, D[0, 1] / 2.0)
+    # Return the root
     return Node("root", [(nodes[0], half), (nodes[1], half)])

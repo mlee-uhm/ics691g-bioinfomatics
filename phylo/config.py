@@ -54,7 +54,6 @@ DEFAULT_ENTRIES = 100
 DATA_DIR = "data"
 DEFAULT_LENGTH_TOLERANCE = 0.15
 DEFAULT_K_MER_SIZE = 11
-DEFAULT_SKETCH_SIZE = None  # None = exact full k-mer set; set int (e.g., 500) for MinHash
 
 
 def build_search_term(segment=DEFAULT_SEGMENT):

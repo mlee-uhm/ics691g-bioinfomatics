@@ -7,18 +7,26 @@ def _extract_unrooted_splits(tree, leaf_subset):
     """Extract canonical non-trivial unrooted bipartitions restricted to leaf_subset."""
     splits = set()
     n_total = len(leaf_subset)
+    # Unrooted trees with fewer than 4 leaves have no internal branches (0 non-trivial splits)
     if n_total < 4:
         return splits
 
     def dfs(clade):
+        # Base case: return a single-element set if this tip belongs to the shared leaf subset
         if clade.is_terminal():
             return {clade.name} if clade.name in leaf_subset else set()
+
+        # Collect all shared descendant leaves under this internal clade
         desc = set()
         for child in clade.clades:
             desc |= dfs(child)
+
         k = len(desc)
+        # Keep only non-trivial splits where both sides of the branch have at least 2 leaves
         if 2 <= k <= n_total - 2:
             other = leaf_subset - desc
+            # Canonicalize the unrooted bipartition by storing the smaller side (or
+            # lexicographically smaller side on ties) so root placement does not matter
             if k < len(other) or (k == len(other) and min(desc) < min(other)):
                 splits.add(frozenset(desc))
             else:
@@ -37,6 +45,7 @@ def robinson_foulds(newick_a, newick_b):
     tree_a = Phylo.read(io.StringIO(newick_a), "newick")
     tree_b = Phylo.read(io.StringIO(newick_b), "newick")
 
+    # Restrict comparison to leaves present in both trees so extra/missing taxa don't break RF
     leaves_a = {t.name for t in tree_a.get_terminals() if t.name}
     leaves_b = {t.name for t in tree_b.get_terminals() if t.name}
     shared = leaves_a & leaves_b
@@ -47,7 +56,9 @@ def robinson_foulds(newick_a, newick_b):
     splits_a = _extract_unrooted_splits(tree_a, shared)
     splits_b = _extract_unrooted_splits(tree_b, shared)
 
+    # Symmetric difference (^) counts splits present in one tree but absent from the other
     rf = len(splits_a ^ splits_b)
+    # Using len(splits_a) + len(splits_b) handles both bifurcating and multifurcating trees
     max_rf = len(splits_a) + len(splits_b)
     norm_rf = rf / max_rf if max_rf > 0 else 0.0
 
@@ -75,7 +86,8 @@ def fitch_parsimony_test(
     """
     tree = Phylo.read(io.StringIO(newick_str), "newick")
 
-    # Flatten tree into post-order index tables for fast bitmask traversal
+    # Flatten the tree into post-order index tables so children always appear before
+    # their parents—avoiding Python recursion overhead across 1,000+ permutations
     nodes = []
     children_map = []
     leaf_ids = []
@@ -93,6 +105,7 @@ def fitch_parsimony_test(
 
     index_tree(tree.root)
 
+    # Separate leaves with known metadata from "Unknown_*" leaves
     known_indices = []
     known_labels = []
     for node_idx, name in zip(leaf_ids, leaf_names):
@@ -101,6 +114,7 @@ def fitch_parsimony_test(
             known_indices.append(node_idx)
             known_labels.append(lbl)
 
+    # If fewer than 2 distinct categories exist, zero transitions are ever needed
     categories = sorted(set(known_labels))
     if len(categories) < 2:
         return {
@@ -113,22 +127,29 @@ def fitch_parsimony_test(
             "p_value": 1.0,
         }
 
+    # Encode each category as a distinct power-of-2 bit (e.g., 1, 2, 4, 8...)
     cat_to_bit = {cat: (1 << i) for i, cat in enumerate(categories)}
+    # Bitmask with all category bits set to 1 (acts as an "any state" wildcard)
     all_bits = (1 << len(categories)) - 1
     n_nodes = len(nodes)
+    # Use dtype=object so Python big-ints support >64 categories without 64-bit overflow
     known_bits = np.array([cat_to_bit[lbl] for lbl in known_labels], dtype=object)
 
     def count_transitions(bit_assignment):
+        # Initialize every node to all_bits; "Unknown" leaves remain all_bits so they
+        # match any neighbor without forcing artificial evolutionary transitions
         masks = [all_bits] * n_nodes
         for idx, bit in zip(known_indices, bit_assignment):
             masks[idx] = int(bit)
 
         transitions = 0
+        # Walk bottom-up in post-order (children are guaranteed to be computed before parents)
         for idx, ch_list in enumerate(children_map):
             if not ch_list:
-                continue
+                continue  # Skip leaf nodes
             cur = masks[ch_list[0]]
             for c in ch_list[1:]:
+                # Bitwise AND (&) = set intersection; bitwise OR (|) = set union
                 inter = cur & masks[c]
                 if inter:
                     cur = inter
@@ -138,8 +159,10 @@ def fitch_parsimony_test(
             masks[idx] = cur
         return transitions
 
+    # Score the actual observed trait distribution on the tree
     observed = count_transitions(known_bits)
 
+    # Build the null distribution by randomly shuffling known labels across known leaves
     rng = np.random.default_rng(seed)
     null_scores = np.empty(n_permutations, dtype=float)
     perm = known_bits.copy()
@@ -147,6 +170,7 @@ def fitch_parsimony_test(
         rng.shuffle(perm)
         null_scores[p] = count_transitions(perm)
 
+    # Compute standardized effect size (z-score) and bounded Monte Carlo p-value
     null_mean = float(null_scores.mean())
     null_std = float(null_scores.std(ddof=1)) if n_permutations > 1 else 0.0
     z_score = (observed - null_mean) / null_std if null_std > 0 else 0.0

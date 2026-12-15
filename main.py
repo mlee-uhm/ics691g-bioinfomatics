@@ -21,6 +21,13 @@ def parse_args():
         help="NCBI API key (or set NCBI_API_KEY env var). Required only when downloading.",
     )
     parser.add_argument(
+        "--segment",
+        type=str.upper,
+        default=config.DEFAULT_SEGMENT,
+        choices=list(config.SEGMENTS.keys()),
+        help=f"Influenza A genome segment to analyze (default: {config.DEFAULT_SEGMENT}).",
+    )
+    parser.add_argument(
         "--entries",
         type=int,
         default=config.DEFAULT_ENTRIES,
@@ -39,16 +46,15 @@ def parse_args():
         help=f"Length filter tolerance around median (default: {config.DEFAULT_LENGTH_TOLERANCE}).",
     )
     parser.add_argument(
-        "--product",
-        type=str,
-        default=config.DEFAULT_PRODUCT_KEYWORD,
-        help="Optional keyword to filter sequence descriptions.",
-    )
-    parser.add_argument(
         "--data-file",
         type=str,
         default=None,
-        help="Custom path to a GenBank file (defaults to data/h5n_toy_data_<entries>.gb).",
+        help="Custom path to a GenBank file (defaults to data/h5n_<segment>_<entries>.gb).",
+    )
+    parser.add_argument(
+        "--force-download",
+        action="store_true",
+        help="Overwrite an existing local GenBank file by re-downloading from NCBI.",
     )
     parser.add_argument(
         "--save-dir",
@@ -66,69 +72,81 @@ def parse_args():
 
 def main():
     args = parse_args()
-    data_file = args.data_file or config.get_data_path(args.entries)
+    data_file = args.data_file or config.get_data_path(args.entries, segment=args.segment)
 
-    # 1. Download data if not already present
-    if not os.path.exists(data_file):
+    # 1. Download data if missing or if --force-download was requested
+    if not os.path.exists(data_file) or args.force_download:
         if not args.api_key:
             raise SystemExit(
                 "Error: --api-key (or the NCBI_API_KEY environment variable) is required to download from NCBI."
             )
+        search_term = config.build_search_term(args.segment)
         download_h5n_data(
             api_key=args.api_key,
-            search_term=config.SEARCH_TERM,
+            search_term=search_term,
             entries=args.entries,
             output_path=data_file,
+            force=args.force_download,
         )
 
-    # 2. Load and filter sequences
-    ids, seqs, host_by_id, geo_by_id = load_genbank(
+    # 2. Load and filter homologous sequences for the selected segment
+    ids, seqs, host_by_id, geo_by_id, length_stats = load_genbank(
         data_file,
-        product_keyword=args.product,
+        segment=args.segment,
         max_records=args.entries,
         length_tolerance=args.tolerance,
     )
 
-    # 3. Benchmark distance matrix + Neighbor-Joining
+    # 3. Benchmark Mash distance matrix + Neighbor-Joining
     print("Starting memory and time tracking...")
     tracemalloc.start()
-    start_time = time.time()
+    t0 = time.perf_counter()
 
     D = kmer_distance_matrix(seqs, k=args.k)
+    t1 = time.perf_counter()
+
     tree = neighbor_joining(ids, D)
+    t2 = time.perf_counter()
 
     _, peak_memory = tracemalloc.get_traced_memory()
     tracemalloc.stop()
-    end_time = time.time()
 
-    runtime = end_time - start_time
+    dist_time = t1 - t0
+    nj_time = t2 - t1
+    total_time = t2 - t0
     memory_mb = peak_memory / (1024 * 1024)
 
     print("=== Preliminary Benchmarking Results ===")
-    print(f"Data Input Amount: {len(seqs)} nucleotide sequences (k={args.k})")
+    print(f"Segment: {length_stats['segment']} ({length_stats['count']} sequences kept, median {length_stats['median_bp']:.0f} bp)")
+    print(f"k-mer Size: {args.k}")
+    print(f"Mash Distance Time: {dist_time:.4f} seconds")
+    print(f"Neighbor-Joining Time: {nj_time:.4f} seconds")
+    print(f"Total Runtime: {total_time:.4f} seconds")
     print(f"Peak Memory Usage: {memory_mb:.4f} MB")
-    print(f"Total Runtime: {runtime:.4f} seconds")
     print("========================================")
 
     # 4. Visualize results
     if not args.no_plot:
         newick_str = tree.newick()
+        seg_tag = args.segment.lower()
         host_path, geo_path = None, None
         if args.save_dir:
             os.makedirs(args.save_dir, exist_ok=True)
-            host_path = os.path.join(args.save_dir, f"tree_host_n{args.entries}_k{args.k}.png")
-            geo_path = os.path.join(args.save_dir, f"tree_geo_n{args.entries}_k{args.k}.png")
+            host_path = os.path.join(args.save_dir, f"tree_host_{seg_tag}_n{args.entries}_k{args.k}.png")
+            geo_path = os.path.join(args.save_dir, f"tree_geo_{seg_tag}_n{args.entries}_k{args.k}.png")
 
         plot_tree(
             newick_str,
             host_by_id,
-            title="H5N Neighbor-Joining Tree (Colored by Host)",
+            title=f"H5N {args.segment} Neighbor-Joining Tree (Colored by Host)",
+            legend_title="Host",
             save_path=host_path,
         )
         plot_tree(
             newick_str,
             geo_by_id,
-            title="H5N Neighbor-Joining Tree (Colored by Geography)",
+            title=f"H5N {args.segment} Neighbor-Joining Tree (Colored by Geography)",
+            legend_title="Geography",
             save_path=geo_path,
         )
 

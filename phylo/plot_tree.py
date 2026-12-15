@@ -19,13 +19,17 @@ def plot_tree(
     Render a Newick tree with leaves optionally relabeled (e.g., by host) and
     colored by a metadata dictionary (e.g., geography).
     """
+    # Create phylogenetic tree
     phylo_tree = Phylo.read(io.StringIO(newick_str), "newick")
+    # Get leaf nodes
     terminals = phylo_tree.get_terminals()
 
+    # Color the nodes by color
     categories = sorted({color_by_id.get(t.name, "Unknown") for t in terminals})
     palette = list(mcolors.TABLEAU_COLORS.values()) + list(mcolors.CSS4_COLORS.values())
     color_map = {cat: palette[i % len(palette)] for i, cat in enumerate(categories)}
 
+    # Rename the leaf nodes and match colors
     label_colors = {}
     for term in terminals:
         orig_id = term.name
@@ -38,6 +42,7 @@ def plot_tree(
         term.name = display_name
         label_colors[display_name] = color_map[cat]
 
+    # Plot the figure
     height = max(8, min(40, len(terminals) * 0.25))
     fig, ax = plt.subplots(figsize=(13, height))
     Phylo.draw(
@@ -48,6 +53,7 @@ def plot_tree(
     )
     ax.set_title(title)
 
+    # Create legend
     handles = [mpatches.Patch(color=color_map[cat], label=cat) for cat in categories]
     ax.legend(
         handles=handles,
@@ -58,6 +64,7 @@ def plot_tree(
     )
     plt.tight_layout()
 
+    # Save the image
     if save_path:
         parent = os.path.dirname(save_path)
         if parent:
@@ -68,17 +75,19 @@ def plot_tree(
     else:
         plt.show()
 
-
+# 
 def plot_scaling_curves(results, save_path=None):
     """
     Plot empirical runtime (Mash O(N^2) vs NJ O(N^3)) and peak memory on log-log axes
     with theoretical reference slopes.
     """
+    # Get the values we are going to plot
     ns = np.array([r["n_seqs"] for r in results], dtype=float)
     t_dist = np.array([r["distance_time_sec"] for r in results], dtype=float)
     t_nj = np.array([r["nj_time_sec"] for r in results], dtype=float)
     mem_mb = np.array([r["peak_memory_mb"] for r in results], dtype=float)
 
+    # Graph on log-log axis
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13, 5))
 
     ax1.loglog(ns, t_dist, "o-", label="Mash Distance (measured)")
