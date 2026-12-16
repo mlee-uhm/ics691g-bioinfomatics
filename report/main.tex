@@ -97,6 +97,104 @@ deposited reflects surveillance and sequencing effort, so the geographic distrib
 records partly measures which countries sequence heavily rather than where the virus
 circulates.
 
+\subsection*{Distance Metrics}
+
+To construct the trees utilizing Neighbor-Joining, we looked at two different metrics to use.
+We first looked at a variation of Levenshtein distance (edit distance), because it was a metric
+that we went over in class. However, we also decided to look at Mash distance after doing some
+more research.
+
+\subsubsection*{Levenshtein distance}
+
+Levenshtein distance, also known as edit distance, is a metric that is used to compare two
+different strings. In class, we learned to implement it using an $(m+1)$ by $(n+1)$ matrix, in
+which cell $(i,j)$ holds the edit distance between the first $i$ characters in sequence $A$ and
+the first $j$ characters of $B$, including the $\epsilon$ character which denotes an empty
+string. We initialize the top row and leftmost column to the values of the index they are
+stored at. Then we fill in the remaining cells starting from index $(1,1)$, from left to right
+and top-down. For each cell, we look at its immediate left, up, and diagonal (left and above)
+cells to determine the value. We pick the minimum of the left or above cell plus one, or the
+diagonal cell, to which we add one if the characters of $A$ and $B$ at indices $i$ and $j$ do
+not match and zero if they do. Formally, let $D_{i,j}$ be the edit distance between the first
+$i$ characters of $A$ and the first $j$ characters of $B$. The recurrence is
+%
+\begin{equation}
+D_{i,j} =
+\begin{cases}
+  j & \text{if } i = 0, \\[2pt]
+  i & \text{if } j = 0, \\[2pt]
+  \min\bigl(D_{i,\,j-1} + 1,\;\; D_{i-1,\,j} + 1,\;\;
+            D_{i-1,\,j-1} + \delta_{i,j}\bigr) & \text{otherwise,}
+\end{cases}
+\label{eq:levenshtein}
+\end{equation}
+%
+where the delta function is defined as
+%
+\begin{equation}
+\delta_{i,j} =
+\begin{cases}
+  0 & \text{if } A[i] = B[j], \\[2pt]
+  1 & \text{otherwise.}
+\end{cases}
+\label{eq:delta}
+\end{equation}
+
+Myers' implementation utilizes a trick, where we can encode an entire column as two bit
+vectors, since neighboring cells can only differ by $+1$, $0$, or $-1$. One vector marks the
+positions where the value went up and the other where it went down, and bitwise operations
+propagate that information across to the next column. For each column we only keep track of
+\emph{score}, which we change depending on whether the increment or decrement vector is set at
+the final position, and this value eventually becomes the edit distance. This speeds up the
+original implementation, as an entire column is represented as a single machine-word integer,
+giving $O(mn/w)$ time for word size $w$ instead of $O(mn)$. The trade-off for this algorithm is
+that we can no longer do a traceback or recover the alignment of the sequences. But since we
+are only looking for the edit distance between the two sequences, this is all we need.
+
+\subsubsection*{Mash distance}
+
+Mash distance is a metric created by Ondov et al., where instead of looking at the number of
+insertions, deletions, or substitutions needed to transform one sequence into another, we look
+at the evolutionary distance between them. Ondov et al.'s idea is to convert a sequence into a
+set of $k$-mers, which we implemented using a sliding window. The window is of length $k$ and
+slides over the sequence. In our implementation we transform each base into a 2-bit integer
+($A = 0$, $C = 1$, $G = 2$, $T = 3$), so that each $k$-mer becomes a single $2k$-bit integer.
+
+After that, we compute the Jaccard similarity between the sequences using the equation
+%
+\begin{equation}
+J(A,B) = \frac{|A \cap B|}{|A \cup B|}.
+\label{eq:jaccard}
+\end{equation}
+%
+This measures the proportion of $k$-mers that the two sequences share. Identical sequences
+return a Jaccard similarity of $1$, while sequences that share nothing return $0$. In our
+implementation we do this by building a sparse sequence-by-$k$-mer incidence matrix $X$ and
+taking the product $XX^{\top}$, where entry $(i,j)$ in this product is the intersection size.
+
+Using this Jaccard similarity between the $k$-mers of the sequences, Ondov et al.\ derived an
+equation to convert similarity into an evolutionary distance. The equation is
+%
+\begin{equation}
+D = -\frac{1}{k}\ln\frac{2J}{1+J}.
+\label{eq:mash}
+\end{equation}
+%
+To avoid storing every $k$-mer, we hash every $k$-mer and keep only the $s$ smallest hashes.
+The insight behind this is that the $s$ smallest distinct hashes of $S(A) \cup S(B)$ behave as
+a uniform random sample of the true union, so the fraction of them appearing in both sketches
+is an unbiased estimate of $J$. We did this by merging two sorted sketches and counting the
+values that appeared twice. This decreases the cost per pair from the number of distinct
+$k$-mers per sequence, roughly $L$ for a sequence of length $L$, down to $s$, at the price of a
+standard error of about $1/\sqrt{s}$, which is why $s$ is kept large enough to hold that error
+low.
+
+The trade-off between the two distance metrics is that Levenshtein distance considers the
+sequences end to end, costing $O(mn)$ per pair, whereas Mash distance compares unordered
+$k$-mer sets and never considers position at all. Our $k$-mers are also not canonicalized
+against their reverse complements. This is not an issue in this project, as the GenBank records
+we use are all deposited in the same orientation, but it would be an issue for raw reads.
+
 \section{Experimental Design and Datasets}
 % segments, entry counts, parameter sweeps, what ran on Koa
 
