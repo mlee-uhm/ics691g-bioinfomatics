@@ -62,41 +62,6 @@ I created four hypotheses, that this paper looks at and aims to answer.
 % distance measures, tree building, the statistical test
 % complexity analysis for each stage
 
-\subsection*{Data collection}
-
-The data for this project was collected from the National Center for Biotechnology
-Information (NCBI). The data was downloaded using NCBI's Entrez system by querying it for
-\texttt{Alphainfluenzavirus[Organism] AND H5N*[All Fields]} and combining it with a segment
-title filter. For PB2 that is \texttt{(PB2[Title] OR "segment 1"[Title])}, and this was
-repeated for all eight genome segments of H5N1. We requested 2{,}000 entries per segment,
-and the data were downloaded in the GenBank format.
-
-For each strain, we used the \texttt{/strain} qualifier in the GenBank record, and fell back
-to the \texttt{A/chicken/Iowa/22-003125-001/2022} pattern in the description as its name. The
-case was folded and a trailing subtype such as \texttt{(H5N1)} was stripped. This name is what
-pairs the same isolate across segments, since each segment of an isolate is deposited under
-its own accession.
-
-To ensure that the data collected was correct, we looked at the segment qualifier of each
-record, to confirm that it was the segment we were looking for. We also looked at the CDS
-product annotations and the description, because not every record carries the
-\texttt{/segment} qualifier. After confirming that we collected the correct sequences from
-the NCBI database, we then looked at the host and the geographic location that the sample was
-collected from. Geographic values were truncated at the colon, so that \texttt{USA: Iowa}
-becomes \texttt{USA}, which sets the granularity of the clustering test. Missing values became
-\texttt{Unknown\_Host} or \texttt{Unknown\_Region} depending on which information was missing,
-and these were excluded from the parsimony test rather than counted as states of their own. We
-also removed the records that were not within a $\pm 15\%$ threshold of the median length, to
-remove partial CDS deposits within the data. For the cross-segment comparison, we took the
-intersection of the strain sets across all eight segments and kept only the strains present in
-every one. This gave us 1{,}924 strains, or 15{,}392 sequences in total, from which a seeded
-random sample (seed 42) reduced it to the same 1{,}000 strains for every segment.
-
-It is worth noting that GenBank is a convenience sample rather than a designed survey: what is
-deposited reflects surveillance and sequencing effort, so the geographic distribution of these
-records partly measures which countries sequence heavily rather than where the virus
-circulates.
-
 \subsection*{Distance Metrics}
 
 To construct the trees utilizing Neighbor-Joining, we looked at two different metrics to use.
@@ -197,6 +162,41 @@ we use are all deposited in the same orientation, but it would be an issue for r
 
 \section{Experimental Design and Datasets}
 % segments, entry counts, parameter sweeps, what ran on Koa
+
+\subsection*{Data collection}
+
+The data for this project was collected from the National Center for Biotechnology
+Information (NCBI). The data was downloaded using NCBI's Entrez system by querying it for
+\texttt{Alphainfluenzavirus[Organism] AND H5N*[All Fields]} and combining it with a segment
+title filter. For PB2 that is \texttt{(PB2[Title] OR "segment 1"[Title])}, and this was
+repeated for all eight genome segments of H5N1. We requested 2{,}000 entries per segment,
+and the data were downloaded in the GenBank format.
+
+For each strain, we used the \texttt{/strain} qualifier in the GenBank record, and fell back
+to the \texttt{A/chicken/Iowa/22-003125-001/2022} pattern in the description as its name. The
+case was folded and a trailing subtype such as \texttt{(H5N1)} was stripped. This name is what
+pairs the same isolate across segments, since each segment of an isolate is deposited under
+its own accession.
+
+To ensure that the data collected was correct, we looked at the segment qualifier of each
+record, to confirm that it was the segment we were looking for. We also looked at the CDS
+product annotations and the description, because not every record carries the
+\texttt{/segment} qualifier. After confirming that we collected the correct sequences from
+the NCBI database, we then looked at the host and the geographic location that the sample was
+collected from. Geographic values were truncated at the colon, so that \texttt{USA: Iowa}
+becomes \texttt{USA}, which sets the granularity of the clustering test. Missing values became
+\texttt{Unknown\_Host} or \texttt{Unknown\_Region} depending on which information was missing,
+and these were excluded from the parsimony test rather than counted as states of their own. We
+also removed the records that were not within a $\pm 15\%$ threshold of the median length, to
+remove partial CDS deposits within the data. For the cross-segment comparison, we took the
+intersection of the strain sets across all eight segments and kept only the strains present in
+every one. This gave us 1{,}924 strains, or 15{,}392 sequences in total, from which a seeded
+random sample (seed 42) reduced it to the same 1{,}000 strains for every segment.
+
+It is worth noting that GenBank is a convenience sample rather than a designed survey: what is
+deposited reflects surveillance and sequencing effort, so the geographic distribution of these
+records partly measures which countries sequence heavily rather than where the virus
+circulates.
 
 \section{Results}
 
