@@ -132,8 +132,9 @@ positions where the value went up and the other where it went down, and bitwise 
 propagate that information across to the next column. For each column we only keep track of
 \emph{score}, which we change depending on whether the increment or decrement vector is set at
 the final position, and this value eventually becomes the edit distance. This speeds up the
-original implementation, as an entire column is represented as a single machine-word integer,
-giving $O(mn/w)$ time for word size $w$ instead of $O(mn)$. The trade-off for this algorithm is
+original implementation, as an entire column is represented as a single Python integer, which
+Python stores internally as 30-bit words, giving $O(mn/w)$ time for word size $w = 30$ instead
+of $O(mn)$. The trade-off for this algorithm is
 that we can no longer do a traceback or recover the alignment of the sequences. But since we
 are only looking for the edit distance between the two sequences, this is all we need.
 
@@ -169,7 +170,7 @@ D = -\frac{1}{k}\ln\frac{2J}{1+J}.
 \label{eq:mash}
 \end{equation}
 %
-To avoid storing every $k$-mer, we hash every $k$-mer and keep only the $s$ smallest hashes,
+To avoid comparing every $k$-mer, we hash every $k$-mer and keep only the $s$ smallest hashes,
 the MinHash sketch of Broder~\cite{broder1997resemblance}.
 The insight behind this is that the $s$ smallest distinct hashes of $S(A) \cup S(B)$ behave as
 a uniform random sample of the true union, so the fraction of them appearing in both sketches
