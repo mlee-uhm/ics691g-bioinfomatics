@@ -5,19 +5,7 @@
 \usepackage{booktabs}
 \usepackage{subcaption}
 \usepackage{hyperref}
-
-% Draw a figure if the file has been copied into report/figures/, otherwise draw a
-% labelled placeholder box so the document still compiles.
-\newcommand{\figorboxh}[3]{%
-  \IfFileExists{#3}{\includegraphics[width=#1,height=#2,keepaspectratio]{#3}}{%
-    \fbox{\begin{minipage}[c][0.3\textwidth][c]{\dimexpr#1-2\fboxsep-2\fboxrule\relax}\centering
-      \ttfamily\small missing: \detokenize{#3}\par\vspace{6pt}
-      \normalfont\small copy this file from \texttt{results/15856477/} on Koa
-    \end{minipage}}}%
-}
-% The common case: cap the height at 0.8\textheight so a 1,000-tip tree cannot
-% overflow the page.
-\newcommand{\figorbox}[2]{\figorboxh{#1}{0.8\textheight}{#2}}
+\graphicspath{{figures/}{./}}
 
 \title{}
 \author{Michael Lee \\ ICS 691G, University of Hawai`i at M\=anoa}
@@ -60,7 +48,7 @@ I created four hypotheses, that this paper looks at and aims to answer.
   \item If we increase the number of H5N1 sequences that we build the tree out of, then the
         bottleneck in our algorithm is the Neighbor-Joining algorithm, because its runtime
         is $O(n^3)$, which would dominate the time needed to build a distance matrix
-        of $O(n^2)$ pairs.
+        $O(n^2)$.
 
   \item If we build trees on segments over the same strains, then we will create
         phylogenetic trees for the polymerase and NP segments that agree more than with the
@@ -133,8 +121,8 @@ propagate that information across to the next column. For each column we only ke
 \emph{score}, which we change depending on whether the increment or decrement vector is set at
 the final position, and this value eventually becomes the edit distance. This speeds up the
 original implementation, as an entire column is represented as a single Python integer, which
-Python stores internally as 30-bit words, giving $O(mn/w)$ time for word size $w = 30$ instead
-of $O(mn)$. The trade-off for this algorithm is
+Python stores internally as 30-bit words,
+giving $O(mn/w)$ time for word size $w = 30$ instead of $O(mn)$. The trade-off for this algorithm is
 that we can no longer do a traceback or recover the alignment of the sequences. But since we
 are only looking for the edit distance between the two sequences, this is all we need.
 
@@ -181,7 +169,7 @@ standard error of about $1/\sqrt{s}$, which is why $s$ is kept large enough to h
 low.
 
 The trade-off between the two distance metrics is that Levenshtein distance considers the
-sequences end to end, costing $O(mn/w)$ per pair, whereas Mash distance compares unordered
+sequences end to end, costing $O(mn)$ per pair, whereas Mash distance compares unordered
 $k$-mer sets and never considers position at all. Our $k$-mers are also not canonicalized
 against their reverse complements. This is not an issue in this project, as the GenBank records
 we use are all deposited in the same orientation, but it would be an issue for raw reads.
@@ -307,26 +295,14 @@ circulates.
 
 \section{Results}
 
-All numbers in this section come from a single Slurm job (job 15856477, node
-\texttt{cn-08-30-04}) run on the UH M\=anoa Koa cluster on 2026-12-15, invoked as
-
-\begin{quote}
-\small
-\texttt{python -u benchmark.py segments {-}{-}segments PB2 PB1 PA HA NP NA MP NS}\\
-\texttt{\phantom{python -u }{-}{-}entries 2000 {-}{-}distance both {-}{-}k 11 {-}{-}max-strains 1000 {-}{-}seed 42}
-\end{quote}
-
-so every segment, both distance metrics, and every test below were computed on the
-same 1{,}000 isolates with the same random seed.
-
 \subsection*{Dataset assembly}
 
 All eight segments were requested with 2{,}000 entries each, and NCBI returned 2{,}000
 records for each of the eight queries out of between 32{,}673 and 37{,}905 matching
-records. After the $\pm 15\%$ median-length filter and strain-name parsing, between
+records. After the $\pm 15\%$ median-length filter, between
 1{,}981 and 2{,}000 records survived per segment, which collapsed to between 1{,}965 and
-1{,}984 distinct strains once duplicate strain names were resolved in favour of the
-longest deposit. Table~\ref{tab:dataset} reports the per-segment counts and the median
+1{,}984 distinct strains once records without a parsable strain name were dropped and
+duplicate strain names were resolved in favour of the longest deposit. Table~\ref{tab:dataset} reports the per-segment counts and the median
 retained sequence length, which ranges over a factor of 2.7 from NS (838 bp) to PB2
 (2{,}280 bp). Collection years span 1975--2026 (1983--2026 for MP), and the metadata are
 heavily dominated by North American surveillance: USA accounts for roughly 1{,}590--1{,}600
@@ -350,46 +326,11 @@ MP  & 33{,}253 & 2{,}000 & 1{,}997 & 1{,}981 & \phantom{0}982 \\
 NS  & 33{,}170 & 2{,}000 & 1{,}998 & 1{,}982 & \phantom{0}838 \\
 \bottomrule
 \end{tabular}
-\caption{Per-segment GenBank download and filtering. ``NCBI matches'' is the size of the
-result set for the segment query; 2{,}000 records were requested and written for each
-segment. ``Kept after filter'' counts records within $\pm 15\%$ of the median length, and ``Distinct strains'' is the
-number of unique strain names remaining after dropping records without a parsable strain
-name and keeping the longest deposit per strain.}
+\caption{Statistics for Each H5N1 Segment Downloaded}
 \label{tab:dataset}
 \end{table}
 
-Pairwise strain overlap between segments was high, between 1{,}933 (HA--MP) and 1{,}961
-(NP--NS) shared strains, but the all-segment intersection shrinks monotonically as
-segments are added. Table~\ref{tab:cascade} shows that cascade: the first join (PB2 with
-PB1) costs 24 strains, HA costs a further 22, and the remaining four segments cost 10
-between them, leaving 1{,}924 strains present in all eight segments. From those, a seeded
-random sample (seed 42) of 1{,}000 strains was drawn once and reused for every segment and
-both distance metrics, so all cross-segment and cross-metric comparisons below are made on
-identical leaf sets.
-
-\begin{table}[h]
-\centering
-\begin{tabular}{lrr}
-\toprule
-Segment added & Distinct strains in segment & Shared by all segments so far \\
-\midrule
-PB2 & 1{,}981 & 1{,}981 \\
-PB1 & 1{,}976 & 1{,}957 \\
-PA  & 1{,}981 & 1{,}956 \\
-HA  & 1{,}965 & 1{,}934 \\
-NP  & 1{,}984 & 1{,}934 \\
-NA  & 1{,}982 & 1{,}934 \\
-MP  & 1{,}981 & 1{,}925 \\
-NS  & 1{,}982 & 1{,}924 \\
-\bottomrule
-\end{tabular}
-\caption{Shrinkage of the shared strain set as segments are added in the order given.
-The final intersection of 1{,}924 strains (15{,}392 sequences) was subsampled to 1{,}000
-strains with seed 42 for all tree building.}
-\label{tab:cascade}
-\end{table}
-
-\subsection*{Hypothesis 1: geographic and host clustering}
+\subsection*{Hypothesis 1: Geographic and Host Clustering}
 
 For every segment and both distance metrics, the observed Fitch parsimony score for
 geography and for host was far below the permutation null. Table~\ref{tab:fitch} gives the
@@ -434,9 +375,7 @@ NS  & \phantom{0}838 & 18 & $-60.72$ & 493 & $-57.45$ & 0.0010 \\
 \end{tabular}
 \caption{Fitch parsimony tests for geography and host on each per-segment tree, over the
 same 1{,}000 shared strains. ``Transitions'' is the observed Fitch score and $z$ is its
-standardized deviation from the mean of 1{,}000 tip-label permutations. All 32 tests
-returned the floor value $p = 1/1001 = 0.000999$, reported as 0.0010; no permuted labelling
-ever matched the observed score, so these should be read as $p < 0.001$.}
+standardized deviation from the mean of 1{,}000 tip-label permutations.}
 \label{tab:fitch}
 \end{table}
 
@@ -451,7 +390,7 @@ segments and both metrics, and supported more weakly, though still significantly
 The caveat from Section~3 applies: regions were truncated to the country level and the
 sample is dominated by USA records, so part of this signal reflects where sequencing happens.
 
-\subsection*{Hypothesis 2: $k$-mer accuracy against the edit-distance reference}
+\subsection*{Hypothesis 2: $k$-mer Accuracy Against the Edit-Distance Reference}
 
 Within each segment, the Mash ($k = 11$) tree was compared directly against the edit-distance
 tree over the same 1{,}000 leaves (Table~\ref{tab:accuracy}). Normalized RF ranged from 0.5226
@@ -475,7 +414,7 @@ sequences.
 \centering
 \begin{tabular}{lrrrrrr}
 \toprule
-Segment & RF & Max RF & Normalized RF & Pearson $r$ & Spearman $\rho$ & Distance speedup \\
+Segment & RF & Max RF & Normalized RF & Pearson $r$ & Spearman $\rho$ & Distance Speedup \\
 \midrule
 PB2 & 1{,}042 & 1{,}994 & 0.5226 & 0.9952 & 0.9689 & $561.1\times$ \\
 PB1 & 1{,}112 & 1{,}994 & 0.5577 & 0.9919 & 0.9871 & $516.7\times$ \\
@@ -494,47 +433,43 @@ segment, on the same 1{,}000 shared strains. RF is the unnormalized Robinson--Fo
 distance and Max RF the total number of splits in the two trees. Pearson and Spearman are
 computed on the upper triangles of the two distance matrices. ``Distance speedup'' is the
 edit-distance matrix wall-clock time divided by the Mash matrix wall-clock time for that
-segment.}
+segment. See Table~\ref{tab:scaling} for more information.}
 \label{tab:accuracy}
 \end{table}
 
 \begin{figure}[p]
 \centering
-\begin{subfigure}[t]{0.48\textwidth}
-  \centering
-  \figorboxh{\textwidth}{0.74\textheight}{figures/tree_pb2_edit.png}
-  \caption{Edit distance (exact pairwise).}
-  \label{fig:pb2-edit}
+\begin{subfigure}[t] {0.48\textwidth}
+    \centering
+    \includegraphics[width=\linewidth,height=0.85\textheight,keepaspectratio]{tree_pb2_edit.png}
+    \caption{Edit distance on PB2 sequence}
+    \label{fig:PB2-Edit}
 \end{subfigure}
 \hfill
-\begin{subfigure}[t]{0.48\textwidth}
-  \centering
-  \figorboxh{\textwidth}{0.74\textheight}{figures/tree_pb2_mash.png}
-  \caption{Mash, $k = 11$ (exact Jaccard).}
-  \label{fig:pb2-mash}
+\begin{subfigure}[t] {0.48\textwidth}
+    \centering
+    \includegraphics[width=\linewidth,height=0.85\textheight,keepaspectratio]{tree_pb2_mash.png}
+    \caption{Mash distance on PB2 sequence}
+    \label{fig:PB2-Mash}
 \end{subfigure}
 \caption{The same PB2 data, the same 1{,}000 shared strains and the same
 Neighbor-Joining algorithm, differing only in the distance matrix that was fed to it;
-tips are coloured by geography. Normalized Robinson--Foulds distance between the two
-topologies is 0.5226, the lowest of the eight segments (Table~\ref{tab:accuracy}), while
-the underlying distance matrices correlate at Pearson $r = 0.9952$. Source files:
-\texttt{results/15856477/segment\_trees\_n1000\_edit/tree\_pb2.png} and
-\texttt{results/15856477/segment\_trees\_n1000\_mash\_k11/tree\_pb2.png}.}
+tips are coloured by geography.}
 \label{fig:pb2-metrics}
 \end{figure}
 
-This job answers only part of Hypothesis~2. It establishes a baseline at $k = 11$: Mash distance,
+This answers only part of Hypothesis~2. It establishes a baseline at $k = 11$: Mash distance,
 computed here from exact Jaccard over all $k$-mers rather than from MinHash sketches,
 reproduces the \emph{distances} implied by exact pairwise edit distance closely
 ($\rho \ge 0.945$ everywhere) while reproducing only about 40\% of the \emph{splits}, at two
-to three orders of magnitude less cost. Because no sketch was used, this job does not
+to three orders of magnitude less cost. Because no sketch was used, this run does not
 measure the extra error MinHash would add. The hypothesis as stated predicts that normalized RF
 falls as $k$ rises, and no $k$ sweep was run here, so that prediction is untested; a sweep
 over $k$ at fixed $n$ is the obvious next run. The caveat stated in Section~1 also bounds how
 this table can be read: the reference is the exact pairwise edit-distance NJ tree, not an
 alignment-based or maximum-likelihood tree and not a known true phylogeny.
 
-\subsection*{Hypothesis 3: where the time goes}
+\subsection*{Hypothesis 3: Runtime}
 
 Each tree build was timed in two stages, distance-matrix construction and Neighbor-Joining,
 over the same $n = 1{,}000$ leaves, so segment length is the only quantity that varies
@@ -543,16 +478,12 @@ eight Mash runs and 5.81--6.03 s across all eight edit runs, a spread of under 6
 expected for an $O(n^3)$ step whose cost depends on $n$ alone and not on sequence length.
 The distance stage behaves in the opposite way. Mash distance ranged from 1.78 s (NS, 838 bp)
 to 4.89 s (PB1, 2{,}274 bp), and edit distance from 661.62 s (NS) to 2{,}544.93 s (PB2),
-which is 5.09 ms per pairwise edit distance over the 499{,}500 pairs. Fitting a power law to the
-eight edit-distance timings against median length gives an exponent of about 1.37, below the
-quadratic growth the algorithm implies; the 2.72-fold length ratio between PB2 and NS
-produced only a 3.85-fold time ratio rather than the 7.40-fold a clean $L^2$ would give.
-Sequence-composition and memory effects across segments, not just length, are evidently part
+which is 5.09 ms per pairwise edit distance over the 499{,}500 pairs. Sequence-composition and memory effects across segments, not just length, are evidently part
 of the per-pair constant.
 
 The practical consequence is that at $n = 1{,}000$ the ordering predicted by Hypothesis~3 is
 inverted for the edit-distance path: the $O(n^2)$ distance stage took 661--2{,}545 s per
-segment, between 110 and 435 times the $\approx 6$ s spent in the $O(n^3)$ Neighbor-Joining
+segment, between 110 and 435 times the $\approx 6$~s spent in the $O(n^3)$ Neighbor-Joining
 stage, and 13{,}260 s (221 minutes) in total across the eight segments against 47.3 s of NJ.
 For the Mash path the two stages are of the same order, with NJ already the larger of the two
 (27.3 s of distance work against 48.6 s of NJ across the eight segments), so NJ is the
@@ -589,7 +520,7 @@ repeats.}
 \label{tab:scaling}
 \end{table}
 
-\subsection*{Hypothesis 4: segment congruence and reassortment}
+\subsection*{Hypothesis 4: Segment Congruence and Reassortment}
 
 Tables~\ref{tab:rf-edit} and~\ref{tab:rf-mash} give the pairwise normalized RF distances
 between the eight per-segment trees under each metric, and Tables~\ref{tab:rho-edit}
@@ -599,17 +530,16 @@ The mean pairwise normalized RF was 0.8383 under edit distance and 0.8689 under 
 two segments produce close to the same topology at this scale. Both metrics agree that the
 most discordant pair is NA--MP (0.8857 edit, 0.9198 Mash). They disagree on the most
 concordant pair: PB2--HA (0.7793) under edit distance and PB2--PB1 (0.8164) under Mash.
-Figure~\ref{fig:trees} shows the PB2 and HA edit-distance trees side by side.
+Figure~\ref{fig:pb2-ha-trees} shows the PB2 and HA edit-distance trees side by side.
 
-The hypothesis predicted that the polymerase and NP segments would agree with one another
+In our hypothesis, we predicted that the polymerase and NP segments would agree with one another
 more than with the surface segments HA and NA. The evidence is mixed and partly contrary.
 The three polymerase segments are indeed the most mutually concordant group under both
 metrics (mean pairwise normalized RF 0.786 edit, 0.821 Mash, against an all-pairs mean of
 0.838 and 0.869), but NP does not join them: PB2/PB1/PA agree with NP (0.814 edit, 0.852
 Mash) no better than they agree with HA (0.790 edit, 0.831 Mash), and under edit distance the
 single most concordant pair in the whole matrix pairs a polymerase segment with a surface
-segment. What separates most cleanly in both metrics is not internal versus surface but long
-versus short: MP (982 bp) and NS (838 bp) have the highest mean RF to everything else (0.878
+segment. Instead a new trend emerges that pairs long against short instead of surface to internal: MP (982 bp) and NS (838 bp) have the highest mean RF to everything else (0.878
 and 0.870 edit; 0.904 and 0.892 Mash), which is the same length effect visible in
 Table~\ref{tab:accuracy} and is at least as consistent with less phylogenetic signal in a
 shorter segment as with a distinct reassortment history.
@@ -619,7 +549,9 @@ structure that RF discards. Under both metrics the strongest correlation is PB2-
 edit, 0.893 Mash) and the second strongest HA--MP (0.918 edit, 0.944 Mash), with PB1--HA
 (0.869 edit, 0.890 Mash) and PB1--NS (0.862 edit, 0.887 Mash) close behind. These pairings do
 not line up with the internal-versus-surface split either, and PB2--NP is the one clear piece
-of evidence for the predicted polymerase--NP affinity. Taken together, Hypothesis~4 is not
+of evidence for the predicted polymerase--NP affinity.
+
+Taken together, Hypothesis~4 is not
 supported in the form stated: segment trees disagree substantially, the polymerase segments
 do cohere, but NP groups with PB2 only in the correlation view and the surface segments are
 not set apart from the internal ones.
@@ -723,34 +655,38 @@ distance matrices, 1{,}000 shared strains. The two strongest off-diagonal values
 \end{table}
 
 \begin{figure}[h]
-\centering
-\figorbox{\textwidth}{figures/segments_edit_heatmaps.png}
-\caption{Cross-segment comparison of the eight edit-distance trees over the 1{,}000 shared
-strains: normalized Robinson--Foulds distance (left) and Spearman correlation of the
-distance matrices (right). Source file:
-\texttt{results/15856477/segments\_pb2-pb1-pa-ha-np-na-mp-ns\_n1000\_edit.png}.}
-\label{fig:segments-edit}
+    \centering
+    \includegraphics[width=1\linewidth]{segments_edit_heatmaps.png}
+    \caption{Cross-segment comparison of the trees build using edit-distance over the 1{,}000 shared strains.}
+    \label{fig:segments-edit}
 \end{figure}
 
 \begin{figure}[h]
-\centering
-\figorbox{\textwidth}{figures/segments_mash_k11_heatmaps.png}
-\caption{The same cross-segment comparison for the Mash ($k = 11$) trees. Source file:
-\texttt{results/15856477/segments\_pb2-pb1-pa-ha-np-na-mp-ns\_n1000\_mash\_k11.png}.}
-\label{fig:segments-mash}
+    \centering
+    \includegraphics[width=1\linewidth]{segments_mash_k11_heatmaps.png}
+    \caption{Cross-segment comparison for the Mash ($k = 11$) trees}
+    \label{fig:segments-mash}
 \end{figure}
 
 \begin{figure}[p]
 \centering
-\figorbox{0.49\textwidth}{figures/tree_pb2_edit.png}
+\begin{subfigure}[t] {0.48\textwidth}
+    \centering
+    \includegraphics[width=\linewidth,height=0.85\textheight,keepaspectratio]{tree_pb2_edit.png}
+    \caption{Neighbor-Joining Tree Built Using Edit distance on PB2 sequence}
+    \label{fig:PB2-Edit-RF}
+\end{subfigure}
 \hfill
-\figorbox{0.49\textwidth}{figures/tree_ha_edit.png}
+\begin{subfigure}[t] {0.48\textwidth}
+    \centering
+    \includegraphics[width=\linewidth,height=0.85\textheight,keepaspectratio]{tree_ha_edit.png}
+    \caption{Neighbor-Joining Tree Built Using Edit distance on HA sequence}
+    \label{fig:HA-Edit-RF}
+\end{subfigure}
 \caption{Neighbor-Joining trees for PB2 (left) and HA (right) built from edit distance over
-the same 1{,}000 shared strains, with tips coloured by geography. These are the most
-concordant segment pair under edit distance (normalized RF 0.7793). Source files:
-\texttt{results/15856477/segment\_trees\_n1000\_edit/tree\_pb2.png} and
-\texttt{tree\_ha.png}.}
-\label{fig:trees}
+the same 1{,}000 shared strains, with tips colored by geography. These are the most
+similar trees under edit distance (normalized RF 0.7793).}
+\label{fig:pb2-ha-trees}
 \end{figure}
 
 \section{Discussion and Future Work}
