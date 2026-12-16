@@ -17,8 +17,13 @@ ICS 691G final project — Michael Lee.
    $4^5 = 1{,}024$ possible words) suffer random k-mer collisions on ~1.7 kb gene segments,
    degrading tree topology. Increasing $k$ to $11\text{–}15$ and using moderate MinHash sketch
    sizes ($s \ge 500$) reduces normalized Robinson–Foulds (RF) distance to the reference tree.
-   The reference tree here is the **exact pairwise edit-distance (Levenshtein) NJ tree**, not an
-   MSA tree; building a true MSA reference was out of scope for this project.
+   *Caveat on what "accuracy" means here:* the reference is the **exact pairwise edit-distance
+   (Levenshtein) NJ tree**, not a multiple-sequence-alignment or maximum-likelihood tree, and not
+   a known true phylogeny. A low RF therefore shows that sketching reproduces the topology implied
+   by exact pairwise distances, which is the quantity Mash approximates — it does not show that
+   either tree recovers the real evolutionary history. Both trees inherit any bias shared by
+   distance-based NJ on unaligned sequences, so errors common to both are invisible to this
+   metric. Building an MSA or ML reference was out of scope for this project.
 3. **Computational Scaling on HPC (KOA):** As sequence count $N$ grows, pairwise Mash distance
    computation scales as $O(N^2)$ while Neighbor-Joining reconstruction scales as $O(N^3)$ and
    eventually dominates total runtime.

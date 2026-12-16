@@ -19,6 +19,45 @@
 \section{Introduction and Motivation}
 % the biological question and why k-mer vs edit distance matters
 
+% Hypotheses as stated in the project README. Reword as prose if the
+% guidelines prefer it; the research question for each is the sentence
+% that follows the colon.
+\subsection*{Hypotheses and Research Questions}
+
+\begin{enumerate}
+  \item \textbf{Biological clade structure.} Within a single homologous Influenza~A
+        segment, H5Nx isolates cluster by geographic region and host species.
+        \emph{Research question:} is the clustering stronger than chance, measured by
+        Fitch parsimony transitions against a 1{,}000-permutation
+        (Maddison--Slatkin) null distribution?
+
+  \item \textbf{Alignment-free accuracy versus $k$ and sketch size.} Short $k$-mers
+        ($k=5$ admits only $4^5 = 1{,}024$ words) collide by chance on $\sim$1.7~kb
+        segments and degrade tree topology; raising $k$ to $11$--$15$ with MinHash
+        sketch sizes $s \ge 500$ reduces normalized Robinson--Foulds (RF) distance to
+        the reference tree. \emph{Research question:} how do $k$ and $s$ trade
+        topological agreement against runtime?
+
+  \item \textbf{Computational scaling on HPC.} Pairwise Mash distance computation
+        scales as $O(N^2)$ while neighbor-joining scales as $O(N^3)$ and eventually
+        dominates total runtime. \emph{Research question:} at what $N$ does the
+        neighbor-joining stage overtake distance computation?
+
+  \item \textbf{Segment congruence and reassortment signal.} Because Influenza~A has a
+        segmented genome, per-segment trees over the same strains should be correlated
+        but not identical, with the polymerase complex (PB2, PB1, PA) and NP agreeing
+        more closely with one another than either surface-glycoprotein segment (HA, NA)
+        agrees with them. \emph{Research question:} does pairwise normalized RF between
+        per-segment trees, with Spearman correlation of the underlying distance
+        matrices, separate internal-gene segments from surface segments?
+\end{enumerate}
+
+% Caveat for Hypothesis 2, also in the README: the reference is the exact pairwise
+% edit-distance NJ tree, not an MSA or maximum-likelihood tree and not a known true
+% phylogeny, so a low RF shows that sketching reproduces the topology implied by exact
+% pairwise distances, not that either tree recovers the real evolutionary history.
+% Expand this in the Discussion.
+
 \section{Methods}
 % data source, distance measures, tree building, the statistical test
 % complexity analysis for each stage
