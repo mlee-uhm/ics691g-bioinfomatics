@@ -186,7 +186,25 @@ Outputs in `--save-dir`, per distance metric: `segments_rf_*.csv` (one row per s
 (the two heatmaps), and `segment_trees_*/` with one `.nwk` **and one `.png`** per segment
 plus `shared_strains.txt`, which maps each leaf label to its per-segment accessions. With
 `--distance both` there is also `segments_metric_agreement_*.csv`. Tree figures past 150
-tips are drawn without leaf labels, with the terminal branches colored by geography instead.
+tips are drawn without leaf labels; instead each terminal branch is colored by geography and
+each internal branch is colored when every tip below it with known geography shares one
+country, so single-country clades read as blocks of color. The ten most frequent categories
+get their own color (most frequent first), the rest share a mid grey "Other" entry, and tips
+whose metadata is missing (`Unknown_Region`, `Unknown_Host`) are drawn in light grey with a
+note under the legend rather than a legend entry of their own, matching the Fitch parsimony
+test, which skips those tips.
+
+**Redrawing figures without recomputing.** `replot_trees.py` rebuilds the per-segment PNGs
+from the saved Newick files, so a palette or labelling change costs seconds instead of a
+re-run:
+
+```bash
+python replot_trees.py results/<job>/segment_trees_n1000_edit --entries 2000
+python replot_trees.py results/<job>/segment_trees_n1000_edit --entries 2000 --color-by host
+```
+
+It reads `shared_strains.txt` for the leaf-label-to-accession mapping and re-parses the
+GenBank files in `data/` for metadata only; no distance matrix is computed.
 
 **Subsampling.** The shared set is capped at 1,000 strains by default, drawn with
 `numpy.random.default_rng(--seed)` from the sorted strain list, so a run is reproducible and
