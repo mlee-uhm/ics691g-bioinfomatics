@@ -14,6 +14,7 @@ def plot_tree(
     title="Neighbor-Joining Tree",
     legend_title="Category",
     save_path=None,
+    max_labels=150,
 ):
     """
     Render a Newick tree with leaves optionally relabeled (e.g., by host) and
@@ -42,15 +43,25 @@ def plot_tree(
         term.name = display_name
         label_colors[display_name] = color_map[cat]
 
+    # Beyond a few hundred tips the labels are unreadable and the figure takes minutes to
+    # render, so drop the text and color the terminal branches themselves instead
+    crowded = len(terminals) > max_labels
+    if crowded:
+        for term in terminals:
+            term.color = label_colors[term.name]
+
     # Plot the figure
-    height = max(8, min(40, len(terminals) * 0.25))
+    height = max(8, min(40, len(terminals) * (0.04 if crowded else 0.25)))
     fig, ax = plt.subplots(figsize=(13, height))
     Phylo.draw(
         phylo_tree,
         axes=ax,
         do_show=False,
-        label_colors=label_colors,
+        label_colors=None if crowded else label_colors,
+        label_func=(lambda c: None) if crowded else str,
     )
+    if crowded:
+        ax.set_ylabel(f"{len(terminals)} tips (labels hidden; branches colored by {legend_title.lower()})")
     ax.set_title(title)
 
     # Create legend
@@ -64,12 +75,12 @@ def plot_tree(
     )
     plt.tight_layout()
 
-    # Save the image
+    # Save the image (a tall crowded tree at 300 dpi would be a huge file)
     if save_path:
         parent = os.path.dirname(save_path)
         if parent:
             os.makedirs(parent, exist_ok=True)
-        plt.savefig(save_path, dpi=300, bbox_inches="tight")
+        plt.savefig(save_path, dpi=150 if crowded else 300, bbox_inches="tight")
         plt.close(fig)
         print(f"Saved figure to {save_path}")
     else:

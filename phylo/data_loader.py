@@ -155,6 +155,7 @@ def download_h5n_data(
     search_term,
     entries,
     output_path,
+    email=None,
     force=False,
     batch_size=500,
     max_retries=3,
@@ -177,11 +178,17 @@ def download_h5n_data(
     else:
         print("No NCBI_API_KEY set; downloading at NCBI's slower 3 requests/second limit.")
         delay = 0.34
-    ncbi_email = os.getenv("NCBI_EMAIL")
+    # NCBI asks for a contact address so it can warn you before blocking heavy usage.
+    # Taken from --email, else the NCBI_EMAIL environment variable (see phylo/config.py).
+    ncbi_email = email or config.NCBI_EMAIL
     if ncbi_email:
         Entrez.email = ncbi_email
+        print(f"Identifying to NCBI as {ncbi_email}.")
     else:
-        print("Tip: set NCBI_EMAIL so NCBI can contact you about heavy usage instead of blocking.")
+        print(
+            "Tip: set NCBI_EMAIL (in .env or your shell) or pass --email so NCBI can contact "
+            "you about heavy usage instead of blocking you."
+        )
 
     # Make a data directory if it doesn't already exist
     parent_dir = os.path.dirname(output_path)

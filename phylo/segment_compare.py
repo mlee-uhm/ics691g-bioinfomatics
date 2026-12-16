@@ -28,6 +28,10 @@ from phylo.kmer_distance import kmer_distance_matrix
 from phylo.metrics import fitch_parsimony_test, robinson_foulds
 from phylo.neighbor_joining import neighbor_joining
 
+# Default cap on the shared strain set. 1,000 strains keeps the edit-distance path inside a
+# six-hour Slurm job (cost grows with the square of this number); raise it for Mash-only runs.
+DEFAULT_MAX_STRAINS = 1000
+
 # Characters that terminate or structure a Newick token, plus whitespace
 _NEWICK_UNSAFE = re.compile(r"[\s(),:;'\"\[\]]+")
 
@@ -41,6 +45,7 @@ def load_segment_datasets(
     segments,
     entries,
     api_key=None,
+    email=None,
     length_tolerance=config.DEFAULT_LENGTH_TOLERANCE,
     data_dir=None,
     force_download=False,
@@ -66,6 +71,7 @@ def load_segment_datasets(
                 search_term=config.build_search_term(seg),
                 entries=entries,
                 output_path=path,
+                email=email,
                 force=force_download,
             )
 
@@ -279,6 +285,113 @@ def segment_clustering_summary(trees, segments=None, permutations=1000):
     return rows
 
 
+def metric_tag(distance, k, sketch_size):
+    """Short filename/label tag for a distance setting."""
+    if distance == "edit":
+        return "edit"
+    return f"mash_k{k}" + (f"_s{sketch_size}" if sketch_size else "")
+
+
+def estimate_edit_runtime(n_strains, median_bp, n_segments):
+    """Print a rough wall-clock estimate for the edit-distance path and warn if it is long.
+
+    Myers' bit-parallel distance is O(L^2 / 64) per pair with a Python-level loop over one
+    sequence, so cost grows with the square of both the strain count and the sequence
+    length. The constant below was measured at ~2.9 ms per pair on 2,280 bp sequences.
+    """
+    ms_per_pair = 2.9 * (median_bp / 2280.0) ** 2
+    pairs = n_strains * (n_strains - 1) / 2
+    minutes = pairs * ms_per_pair / 1000.0 / 60.0
+    total = minutes * n_segments
+    print(
+        f"\nEdit distance estimate: ~{minutes:.0f} min per segment "
+        f"({pairs:,.0f} pairwise alignments at ~{median_bp:.0f} bp), "
+        f"~{total:.0f} min for {n_segments} segments.",
+        flush=True,
+    )
+    if total > 240:
+        print(
+            "  That is over four hours. Lower --max-strains (cost scales with the square of "
+            "the strain count) or compare fewer segments, or raise the Slurm --time.",
+            flush=True,
+        )
+
+
+def save_segment_trees(trees, segments, strains, labels, tree_dir):
+    """Write one Newick file per segment plus the strain/accession table."""
+    os.makedirs(tree_dir, exist_ok=True)
+    for seg in segments:
+        with open(os.path.join(tree_dir, f"tree_{seg.lower()}.nwk"), "w") as f:
+            f.write(trees[seg]["newick"] + "\n")
+    with open(os.path.join(tree_dir, "shared_strains.txt"), "w") as f:
+        for strain, label in zip(strains, labels):
+            accessions = " ".join(f"{seg}:{trees[seg]['accessions'][label]}" for seg in segments)
+            f.write(f"{label}\t{strain}\t{accessions}\n")
+    print(f"Saved {len(segments)} Newick trees and the strain/accession table to {tree_dir}")
+
+
+def plot_segment_tree_figures(trees, segments, tag, n_strains, save_dir=None):
+    """Render one geography-colored tree figure per segment."""
+    from phylo.plot_tree import plot_tree
+
+    for seg in segments:
+        path = (
+            os.path.join(save_dir, f"segment_trees_n{n_strains}_{tag}", f"tree_{seg.lower()}.png")
+            if save_dir
+            else None
+        )
+        plot_tree(
+            trees[seg]["newick"],
+            trees[seg]["geo_by_label"],
+            title=f"H5Nx {seg} NJ tree ({tag}, n={n_strains} shared strains)",
+            legend_title="Geography",
+            save_path=path,
+        )
+
+
+def compare_metrics_per_segment(trees_a, trees_b, segments, label_a="mash", label_b="edit"):
+    """Compare the two distance metrics *within* each segment: same leaves, two trees.
+
+    This is the per-segment version of `main.py --compare-edit`, run over the shared strain
+    set so every segment is judged on the same isolates.
+    """
+    rows = []
+    print(f"\n=== {label_a} vs. {label_b} within each segment ===")
+    print(f"{'Seg':<5}{'RF':>8}{'max_RF':>8}{'norm_RF':>9}{'pearson':>9}{'spearman':>10}{'speedup':>9}")
+    for seg in segments:
+        a, b = trees_a[seg], trees_b[seg]
+        rf = robinson_foulds(a["newick"], b["newick"])
+        flat_a, flat_b = _upper_triangle(a["D"]), _upper_triangle(b["D"])
+        r_p, r_s = _pearson(flat_a, flat_b), _spearman(flat_a, flat_b)
+        speedup = b["dist_time"] / a["dist_time"] if a["dist_time"] > 0 else float("inf")
+        rows.append(
+            {
+                "segment": seg,
+                "metric_a": label_a,
+                "metric_b": label_b,
+                "n_strains": rf["shared_leaves"],
+                "rf": rf["rf"],
+                "max_rf": rf["max_rf"],
+                "normalized_rf": round(rf["normalized_rf"], 6),
+                "pearson_r": round(r_p, 6),
+                "spearman_rho": round(r_s, 6),
+                "dist_time_a_sec": round(a["dist_time"], 6),
+                "dist_time_b_sec": round(b["dist_time"], 6),
+                "speedup_a_over_b": round(speedup, 2),
+            }
+        )
+        print(
+            f"{seg:<5}{rf['rf']:>8}{rf['max_rf']:>8}{rf['normalized_rf']:>9.4f}"
+            f"{r_p:>9.4f}{r_s:>10.4f}{speedup:>8.1f}x"
+        )
+    print("=" * 58)
+    print(
+        f"Mean normalized RF between {label_a} and {label_b} trees: "
+        f"{np.mean([r['normalized_rf'] for r in rows]):.4f}"
+    )
+    return rows
+
+
 def strain_overlap_report(by_segment, segments):
     """Print how many strains each segment has, how they overlap pairwise, and how the
     all-segment intersection shrinks as segments are added.
@@ -330,18 +443,20 @@ def run_segment_comparison(
     segments,
     entries,
     api_key=None,
+    email=None,
     length_tolerance=config.DEFAULT_LENGTH_TOLERANCE,
     data_dir=None,
     force_download=False,
     distance="mash",
     k=config.DEFAULT_K_MER_SIZE,
     sketch_size=None,
-    max_strains=None,
+    max_strains=DEFAULT_MAX_STRAINS,
     min_strains=4,
     seed=42,
     permutations=1000,
     save_dir=None,
     plot=True,
+    plot_trees=True,
     count_only=False,
 ):
     """End-to-end cross-segment comparison: load, match strains, build trees, compare, report.
@@ -356,6 +471,9 @@ def run_segment_comparison(
     """
     from phylo.plot_tree import plot_segment_comparison  # imported here to keep this module headless
 
+    if distance not in ("mash", "edit", "both"):
+        raise ValueError("distance must be 'mash', 'edit' or 'both'.")
+
     segments = list(dict.fromkeys(s.upper() for s in segments))  # de-duplicate, keep order
     if len(segments) < 2:
         raise SystemExit("Need at least two segments to compare; pass e.g. PB2 PB1 HA.")
@@ -364,6 +482,7 @@ def run_segment_comparison(
         segments,
         entries=entries,
         api_key=api_key,
+        email=email,
         length_tolerance=length_tolerance,
         data_dir=data_dir,
         force_download=force_download,
@@ -393,76 +512,106 @@ def run_segment_comparison(
             "isolates, or compare fewer segments."
         )
 
-    tag = distance if distance == "edit" else (
-        f"mash_k{k}" + (f"_s{sketch_size}" if sketch_size else "")
-    )
-    print(f"Building one {distance} tree per segment on the shared strain set...", flush=True)
-    trees = build_segment_trees(
-        by_segment, strains, labels, segments=segments, distance=distance, k=k, sketch_size=sketch_size
-    )
-
-    pair_rows, matrices = compare_segment_trees(trees, segments)
-    summary_rows = segment_clustering_summary(trees, segments, permutations=permutations)
-
-    print_matrix(matrices["normalized_rf"], segments, "Pairwise normalized Robinson-Foulds distance")
-    print_matrix(matrices["spearman"], segments, "Pairwise Spearman correlation of distance matrices")
-
-    print("\n=== Per-segment host/geography clustering (shared strains) ===")
-    print(
-        f"{'Seg':<5}{'n':>5}{'bp':>8}{'geo_obs':>9}{'geo_z':>8}{'geo_p':>9}"
-        f"{'host_obs':>10}{'host_z':>8}{'host_p':>9}"
-    )
-    for r in summary_rows:
-        print(
-            f"{r['segment']:<5}{r['n_strains']:>5}{r['median_bp']:>8.0f}{r['geo_observed']:>9}"
-            f"{r['geo_z']:>8.2f}{r['geo_p']:>9.4f}{r['host_observed']:>10}{r['host_z']:>8.2f}{r['host_p']:>9.4f}"
-        )
-    print("=" * 71)
-
-    most = max(pair_rows, key=lambda r: r["normalized_rf"])
-    least = min(pair_rows, key=lambda r: r["normalized_rf"])
-    print(
-        f"\nMean pairwise normalized RF = {np.mean([r['normalized_rf'] for r in pair_rows]):.4f}. "
-        f"Most discordant pair: {most['segment_a']}-{most['segment_b']} ({most['normalized_rf']:.4f}); "
-        f"most concordant: {least['segment_a']}-{least['segment_b']} ({least['normalized_rf']:.4f})."
-    )
-
     n = len(strains)
     seg_tag = "-".join(segments).lower()
-    if save_dir:
-        write_csv(pair_rows, os.path.join(save_dir, f"segments_rf_{seg_tag}_n{n}_{tag}.csv"))
-        write_csv(summary_rows, os.path.join(save_dir, f"segments_summary_{seg_tag}_n{n}_{tag}.csv"))
+    metrics = ("mash", "edit") if distance == "both" else (distance,)
 
-        tree_dir = os.path.join(save_dir, f"segment_trees_n{n}_{tag}")
-        os.makedirs(tree_dir, exist_ok=True)
-        for seg in segments:
-            with open(os.path.join(tree_dir, f"tree_{seg.lower()}.nwk"), "w") as f:
-                f.write(trees[seg]["newick"] + "\n")
-        with open(os.path.join(tree_dir, "shared_strains.txt"), "w") as f:
-            for strain, label in zip(strains, labels):
-                accessions = " ".join(f"{seg}:{trees[seg]['accessions'][label]}" for seg in segments)
-                f.write(f"{label}\t{strain}\t{accessions}\n")
-        print(f"Saved per-segment Newick trees and the strain/accession table to {tree_dir}")
-
-    if plot:
-        plot_segment_comparison(
-            segments,
-            matrices["normalized_rf"],
-            matrices["spearman"],
-            title=f"H5Nx cross-segment tree comparison ({n} shared strains, {tag})",
-            save_path=(
-                os.path.join(save_dir, f"segments_{seg_tag}_n{n}_{tag}.png") if save_dir else None
-            ),
+    if "edit" in metrics:
+        median_bp = float(
+            np.median([len(by_segment[seg][st]["seq"]) for seg in segments for st in strains])
         )
+        estimate_edit_runtime(n, median_bp, len(segments))
+
+    results = {}
+    for metric in metrics:
+        tag = metric_tag(metric, k, sketch_size)
+        print(f"\nBuilding one {metric} tree per segment on the shared strain set...", flush=True)
+        trees = build_segment_trees(
+            by_segment, strains, labels, segments=segments, distance=metric, k=k, sketch_size=sketch_size
+        )
+
+        pair_rows, matrices = compare_segment_trees(trees, segments)
+        summary_rows = segment_clustering_summary(trees, segments, permutations=permutations)
+
+        print_matrix(
+            matrices["normalized_rf"], segments, f"[{tag}] Pairwise normalized Robinson-Foulds distance"
+        )
+        print_matrix(
+            matrices["spearman"], segments, f"[{tag}] Pairwise Spearman correlation of distance matrices"
+        )
+
+        print(f"\n=== [{tag}] Per-segment host/geography clustering (shared strains) ===")
+        print(
+            f"{'Seg':<5}{'n':>6}{'bp':>8}{'geo_obs':>9}{'geo_z':>8}{'geo_p':>9}"
+            f"{'host_obs':>10}{'host_z':>8}{'host_p':>9}"
+        )
+        for r in summary_rows:
+            print(
+                f"{r['segment']:<5}{r['n_strains']:>6}{r['median_bp']:>8.0f}{r['geo_observed']:>9}"
+                f"{r['geo_z']:>8.2f}{r['geo_p']:>9.4f}{r['host_observed']:>10}"
+                f"{r['host_z']:>8.2f}{r['host_p']:>9.4f}"
+            )
+        print("=" * 72)
+
+        most = max(pair_rows, key=lambda r: r["normalized_rf"])
+        least = min(pair_rows, key=lambda r: r["normalized_rf"])
+        print(
+            f"[{tag}] Mean pairwise normalized RF = "
+            f"{np.mean([r['normalized_rf'] for r in pair_rows]):.4f}. "
+            f"Most discordant: {most['segment_a']}-{most['segment_b']} ({most['normalized_rf']:.4f}); "
+            f"most concordant: {least['segment_a']}-{least['segment_b']} ({least['normalized_rf']:.4f})."
+        )
+
+        if save_dir:
+            write_csv(pair_rows, os.path.join(save_dir, f"segments_rf_{seg_tag}_n{n}_{tag}.csv"))
+            write_csv(summary_rows, os.path.join(save_dir, f"segments_summary_{seg_tag}_n{n}_{tag}.csv"))
+            save_segment_trees(
+                trees, segments, strains, labels, os.path.join(save_dir, f"segment_trees_n{n}_{tag}")
+            )
+
+        if plot:
+            plot_segment_comparison(
+                segments,
+                matrices["normalized_rf"],
+                matrices["spearman"],
+                title=f"H5Nx cross-segment tree comparison ({n} shared strains, {tag})",
+                save_path=(
+                    os.path.join(save_dir, f"segments_{seg_tag}_n{n}_{tag}.png") if save_dir else None
+                ),
+            )
+            if plot_trees:
+                plot_segment_tree_figures(trees, segments, tag, n, save_dir)
+
+        results[metric] = {
+            "tag": tag,
+            "trees": trees,
+            "pair_rows": pair_rows,
+            "matrices": matrices,
+            "summary_rows": summary_rows,
+        }
+
+    metric_rows = None
+    if len(metrics) == 2:
+        metric_rows = compare_metrics_per_segment(
+            results["mash"]["trees"], results["edit"]["trees"], segments,
+            label_a=results["mash"]["tag"], label_b=results["edit"]["tag"],
+        )
+        if save_dir:
+            write_csv(metric_rows, os.path.join(save_dir, f"segments_metric_agreement_{seg_tag}_n{n}.csv"))
+
+    primary = results["mash" if "mash" in results else "edit"]
 
     return {
         "segments": segments,
         "strains": strains,
         "labels": labels,
-        "trees": trees,
-        "pair_rows": pair_rows,
-        "matrices": matrices,
-        "summary_rows": summary_rows,
+        "by_metric": results,
+        "metric_rows": metric_rows,
+        # Back-compatible single-metric view (Mash when both were built)
+        "trees": primary["trees"],
+        "pair_rows": primary["pair_rows"],
+        "matrices": primary["matrices"],
+        "summary_rows": primary["summary_rows"],
     }
 
 
