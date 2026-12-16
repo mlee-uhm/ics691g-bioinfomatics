@@ -11,6 +11,7 @@ from phylo.kmer_distance import kmer_distance_matrix
 from phylo.metrics import fitch_parsimony_test
 from phylo.neighbor_joining import neighbor_joining
 from phylo.plot_tree import plot_tree
+import phylo.segment_compare as segment_compare
 from phylo.segment_compare import run_segment_comparison
 
 
@@ -28,6 +29,15 @@ def parse_args():
         help="NCBI API key (or set NCBI_API_KEY). Optional; speeds up downloads.",
     )
     parser.add_argument(
+        "--email",
+        type=str,
+        default=config.NCBI_EMAIL,
+        help=(
+            "Contact address sent to NCBI with each request (or set NCBI_EMAIL). "
+            "Recommended: NCBI warns you before blocking heavy usage."
+        ),
+    )
+    parser.add_argument(
         "--segment",
         type=str.upper,
         default=config.DEFAULT_SEGMENT,
@@ -42,9 +52,13 @@ def parse_args():
     )
     parser.add_argument(
         "--distance",
-        choices=("mash", "edit"),
+        choices=("mash", "edit", "both"),
         default="mash",
-        help="Distance metric for the tree (default: mash).",
+        help=(
+            "Distance metric for the tree (default: mash). 'both' applies only to "
+            "--compare-segments, where it builds a Mash tree and an edit-distance tree per "
+            "segment and compares them."
+        ),
     )
     parser.add_argument(
         "--k",
@@ -115,8 +129,22 @@ def parse_args():
     parser.add_argument(
         "--max-strains",
         type=int,
-        default=None,
-        help="With --compare-segments: cap the shared strain set at this many strains.",
+        default=segment_compare.DEFAULT_MAX_STRAINS,
+        help=(
+            "With --compare-segments: cap the shared strain set at this many strains, sampled "
+            f"with --seed (default: {segment_compare.DEFAULT_MAX_STRAINS}; 0 means no cap)."
+        ),
+    )
+    parser.add_argument(
+        "--seed",
+        type=int,
+        default=42,
+        help="Seed for the random strain subset taken by --max-strains (default: 42).",
+    )
+    parser.add_argument(
+        "--no-tree-plots",
+        action="store_true",
+        help="With --compare-segments: skip the per-segment tree figures.",
     )
     parser.add_argument(
         "--min-strains",
@@ -146,12 +174,16 @@ def mash_tag(k, sketch_size):
 def main():
     args = parse_args()
 
+    if args.distance == "both" and not args.compare_segments:
+        raise SystemExit("--distance both only applies with --compare-segments.")
+
     # 0. Cross-segment comparison mode: its own download/load path, one tree per segment
     if args.compare_segments:
         run_segment_comparison(
             segments=[args.segment] + list(args.compare_segments),
             entries=args.entries,
             api_key=args.api_key,
+            email=args.email,
             length_tolerance=args.tolerance,
             force_download=args.force_download,
             # With --compare-segments, --data-file names the directory the per-segment
@@ -160,11 +192,13 @@ def main():
             distance=args.distance,
             k=args.k,
             sketch_size=args.sketch_size,
-            max_strains=args.max_strains,
+            max_strains=args.max_strains or None,
             min_strains=args.min_strains,
+            seed=args.seed,
             permutations=args.permutations,
             save_dir=args.save_dir,
             plot=not (args.no_plot or args.count_strains),
+            plot_trees=not args.no_tree_plots,
             count_only=args.count_strains,
         )
         return
@@ -180,6 +214,7 @@ def main():
             search_term=search_term,
             entries=args.entries,
             output_path=data_file,
+            email=args.email,
             force=args.force_download,
         )
 

@@ -52,8 +52,19 @@ NCBI_API_KEY=your_key_here
 NCBI_EMAIL=you@hawaii.edu
 ```
 
-Then `source .env` locally, or let `run_cpu.slurm` load it on Koa. A key is free from
-NCBI → Account Settings → API Key Management.
+Then `set -a; source .env; set +a` locally, or let `run_cpu.slurm` load it on Koa. Plain
+shell exports work just as well:
+
+```bash
+export NCBI_EMAIL=you@hawaii.edu
+export NCBI_API_KEY=your_key_here
+```
+
+`NCBI_EMAIL` is the contact address NCBI uses to warn you about heavy usage before blocking
+you, so setting it is worth doing even without a key. `phylo/config.py` reads both at import
+time, `main.py` and `benchmark.py` expose them as `--email` and `--api-key` (the flags win
+over the environment), and the midterm notebook reads `NCBI_EMAIL` the same way instead of
+hard-coding an address. A key is free from NCBI → Account Settings → API Key Management.
 
 ## Data
 
@@ -138,6 +149,11 @@ requested segments, and builds every tree over that shared set with the strain a
 label. Within a segment, when several accessions share a strain name the longest sequence
 wins, so a partial deposit cannot displace a full-length record.
 
+With `--distance both` it does all of this twice, once for Mash and once for edit distance,
+and then compares the two metrics *within* each segment: RF between that segment's Mash tree
+and its edit-distance tree, the correlation of the two distance matrices, and the speedup.
+That is `main.py --compare-edit`, run per segment on a common strain set.
+
 For each segment pair it reports:
 
 - **normalized RF distance** between the two topologies (0 = identical, 1 = no shared split), and
@@ -151,18 +167,29 @@ clustering signal of Hypothesis 1 can be compared segment by segment on equal fo
 | --- | --- |
 | `--segments` | Segments to compare, `benchmark.py` only (default: all eight) |
 | `--entries` | Records to fetch per segment before filtering (default 1000) |
-| `--distance` | `mash` (default) or `edit` |
+| `--distance` | `mash` (default), `edit`, or `both` (build and compare both trees) |
 | `--k`, `--sketch-size` | Mash settings, as in `main.py` |
+| `--no-tree-plots` | Skip the per-segment tree figures, keep the heatmaps |
 | `--count-strains` | Report the strain overlap and stop, without building trees |
-| `--max-strains` | Cap the shared set at a random subset of this size (`--seed` controls it) |
+| `--max-strains` | Cap the shared set at a seeded random subset (default 1000; `0` = no cap) |
 | `--min-strains` | Abort if fewer strains are shared than this (default 4) |
 | `--permutations` | Fitch permutation count per segment (default 1000) |
 | `--data-dir` | Directory holding the per-segment GenBank files (default `data/`) |
 
-Outputs in `--save-dir`: `segments_rf_*.csv` (one row per segment pair),
-`segments_summary_*.csv` (per-segment sizes, timings and Fitch results),
-`segments_*.png` (the two heatmaps) and `segment_trees_*/` (one `.nwk` per segment plus
-`shared_strains.txt`, which maps each leaf label to its per-segment accessions).
+Outputs in `--save-dir`, per distance metric: `segments_rf_*.csv` (one row per segment pair),
+`segments_summary_*.csv` (per-segment sizes, timings and Fitch results), `segments_*.png`
+(the two heatmaps), and `segment_trees_*/` with one `.nwk` **and one `.png`** per segment
+plus `shared_strains.txt`, which maps each leaf label to its per-segment accessions. With
+`--distance both` there is also `segments_metric_agreement_*.csv`. Tree figures past 150
+tips are drawn without leaf labels, with the terminal branches colored by geography instead.
+
+**Subsampling.** The shared set is capped at 1,000 strains by default, drawn with
+`numpy.random.default_rng(--seed)` from the sorted strain list, so a run is reproducible and
+every segment uses the identical strains. Pass `--max-strains 0` to use all of them. The cap
+exists mostly for the edit-distance path: Myers' algorithm costs ~3 ms per pair at 2.3 kb, so
+all 1,924 shared strains across eight segments is roughly 12 hours, while 1,000 strains is
+about 25 minutes per segment (~3.3 h for eight) and 500 is about 6 minutes per segment. The
+run prints this estimate before it starts.
 
 Note that the shared set is the *intersection* of per-segment downloads, so it is always
 smaller than `--entries`: raise `--entries` if too few strains survive, and compare fewer

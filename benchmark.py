@@ -22,12 +22,18 @@ from phylo.kmer_distance import kmer_distance_matrix
 from phylo.metrics import robinson_foulds
 from phylo.neighbor_joining import neighbor_joining
 from phylo.plot_tree import plot_accuracy_curves, plot_scaling_curves
+import phylo.segment_compare as segment_compare
 from phylo.segment_compare import run_segment_comparison
 
 
 def parse_args():
     base = argparse.ArgumentParser(add_help=False)
     base.add_argument("--api-key", default=config.NCBI_API_KEY, help="NCBI API key (optional).")
+    base.add_argument(
+        "--email",
+        default=config.NCBI_EMAIL,
+        help="Contact address sent to NCBI (or set NCBI_EMAIL). Recommended.",
+    )
     base.add_argument("--entries", type=int, default=None, help="Records to fetch/load (default depends on mode).")
     base.add_argument("--tolerance", type=float, default=config.DEFAULT_LENGTH_TOLERANCE)
     base.add_argument("--save-dir", default="results", help="Output directory for CSV and PNG (default: results).")
@@ -80,15 +86,26 @@ def parse_args():
         help="Segments to compare (default: all eight).",
     )
     seg.add_argument(
-        "--distance", choices=("mash", "edit"), default="mash", help="Distance metric (default: mash)."
+        "--distance",
+        choices=("mash", "edit", "both"),
+        default="mash",
+        help="Distance metric: mash (default), edit, or both (builds and compares both trees).",
     )
     seg.add_argument("--k", type=int, default=config.DEFAULT_K_MER_SIZE)
     seg.add_argument("--sketch-size", type=int, default=None, help="MinHash sketch size (default: exact).")
     seg.add_argument(
         "--max-strains",
         type=int,
-        default=None,
-        help="Cap the shared strain set at this many strains (random subset, --seed controls it).",
+        default=segment_compare.DEFAULT_MAX_STRAINS,
+        help=(
+            "Cap the shared strain set at this many strains, sampled with --seed "
+            f"(default: {segment_compare.DEFAULT_MAX_STRAINS}; 0 means no cap)."
+        ),
+    )
+    seg.add_argument(
+        "--no-tree-plots",
+        action="store_true",
+        help="Skip the per-segment tree figures and draw only the comparison heatmaps.",
     )
     seg.add_argument(
         "--min-strains",
@@ -123,6 +140,7 @@ def load_sequences(args):
             search_term=config.build_search_term(args.segment),
             entries=args.entries,
             output_path=data_file,
+            email=args.email,
             force=args.force_download,
         )
     ids, seqs, _, _, _ = load_genbank(
@@ -237,18 +255,20 @@ def run_segments(args):
         segments=args.segments,
         entries=args.entries,
         api_key=args.api_key,
+        email=args.email,
         length_tolerance=args.tolerance,
         data_dir=args.data_dir,
         force_download=args.force_download,
         distance=args.distance,
         k=args.k,
         sketch_size=args.sketch_size,
-        max_strains=args.max_strains,
+        max_strains=args.max_strains or None,
         min_strains=args.min_strains,
         seed=args.seed,
         permutations=args.permutations,
         save_dir=args.save_dir,
         plot=not args.count_strains,
+        plot_trees=not args.no_tree_plots,
         count_only=args.count_strains,
     )
 

@@ -1,7 +1,11 @@
 import os
 
-# NCBI Entrez settings (read from environment variable to keep secrets off GitHub)
+# NCBI Entrez settings (read from the environment to keep personal details off GitHub).
+# Put them in .env (gitignored) or export them before running:
+#   export NCBI_EMAIL=you@hawaii.edu
+#   export NCBI_API_KEY=your_key_here
 NCBI_API_KEY = os.getenv("NCBI_API_KEY")
+NCBI_EMAIL = os.getenv("NCBI_EMAIL")
 BASE_ORGANISM_QUERY = "Alphainfluenzavirus[Organism] AND H5N*[All Fields]"
 
 # Homologous Influenza A viral genome segment definitions
