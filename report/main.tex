@@ -8,7 +8,7 @@
 % Draw a figure if the file has been copied into report/figures/, otherwise draw a
 % labelled placeholder box so the document still compiles.
 \newcommand{\figorbox}[2]{%
-  \IfFileExists{#2}{\includegraphics[width=#1]{#2}}{%
+  \IfFileExists{#2}{\includegraphics[width=#1,height=0.8\textheight,keepaspectratio]{#2}}{%
     \fbox{\begin{minipage}[c][0.3\textwidth][c]{#1}\centering
       \ttfamily\small missing: \detokenize{#2}\par\vspace{6pt}
       \normalfont\small copy this file from \texttt{results/15856477/} on Koa
@@ -556,11 +556,13 @@ repeats.}
 
 Tables~\ref{tab:rf-edit} and~\ref{tab:rf-mash} give the pairwise normalized RF distances
 between the eight per-segment trees under each metric, and Tables~\ref{tab:rho-edit}
-and~\ref{tab:rho-mash} the Spearman correlations of the corresponding distance matrices.
+and~\ref{tab:rho-mash} the Spearman correlations of the corresponding distance matrices;
+Figures~\ref{fig:segments-edit} and~\ref{fig:segments-mash} show both as heatmaps.
 The mean pairwise normalized RF was 0.8383 under edit distance and 0.8689 under Mash, so no
 two segments produce close to the same topology at this scale. Both metrics agree that the
 most discordant pair is NA--MP (0.8857 edit, 0.9198 Mash). They disagree on the most
 concordant pair: PB2--HA (0.7793) under edit distance and PB2--PB1 (0.8164) under Mash.
+Figure~\ref{fig:trees} shows the PB2 and HA edit-distance trees side by side.
 
 The hypothesis predicted that the polymerase and NP segments would agree with one another
 more than with the surface segments HA and NA. The evidence is mixed and partly contrary.
