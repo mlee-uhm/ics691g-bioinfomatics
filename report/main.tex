@@ -60,7 +60,7 @@ I created four hypotheses, that this paper looks at and aims to answer.
   \item If we increase the number of H5N1 sequences that we build the tree out of, then the
         bottleneck in our algorithm is the Neighbor-Joining algorithm, because its runtime
         is $O(n^3)$, which would dominate the time needed to build a distance matrix
-        $O(n^2)$.
+        of $O(n^2)$ pairs.
 
   \item If we build trees on segments over the same strains, then we will create
         phylogenetic trees for the polymerase and NP segments that agree more than with the
@@ -181,7 +181,7 @@ standard error of about $1/\sqrt{s}$, which is why $s$ is kept large enough to h
 low.
 
 The trade-off between the two distance metrics is that Levenshtein distance considers the
-sequences end to end, costing $O(mn)$ per pair, whereas Mash distance compares unordered
+sequences end to end, costing $O(mn/w)$ per pair, whereas Mash distance compares unordered
 $k$-mer sets and never considers position at all. Our $k$-mers are also not canonicalized
 against their reverse complements. This is not an issue in this project, as the GenBank records
 we use are all deposited in the same orientation, but it would be an issue for raw reads.
@@ -352,9 +352,9 @@ NS  & 33{,}170 & 2{,}000 & 1{,}998 & 1{,}982 & \phantom{0}838 \\
 \end{tabular}
 \caption{Per-segment GenBank download and filtering. ``NCBI matches'' is the size of the
 result set for the segment query; 2{,}000 records were requested and written for each
-segment. ``Kept after filter'' counts records within $\pm 15\%$ of the median length that
-also carried a parsable strain name, and ``Distinct strains'' is the number of unique
-strain names remaining after keeping the longest deposit per strain.}
+segment. ``Kept after filter'' counts records within $\pm 15\%$ of the median length, and ``Distinct strains'' is the
+number of unique strain names remaining after dropping records without a parsable strain
+name and keeping the longest deposit per strain.}
 \label{tab:dataset}
 \end{table}
 
@@ -523,10 +523,12 @@ the underlying distance matrices correlate at Pearson $r = 0.9952$. Source files
 \label{fig:pb2-metrics}
 \end{figure}
 
-This job answers only part of Hypothesis~2. It establishes a baseline at $k = 11$: sketching
-reproduces the \emph{distances} implied by exact pairwise alignment almost exactly
+This job answers only part of Hypothesis~2. It establishes a baseline at $k = 11$: Mash distance,
+computed here from exact Jaccard over all $k$-mers rather than from MinHash sketches,
+reproduces the \emph{distances} implied by exact pairwise edit distance closely
 ($\rho \ge 0.945$ everywhere) while reproducing only about 40\% of the \emph{splits}, at two
-to three orders of magnitude less cost. The hypothesis as stated predicts that normalized RF
+to three orders of magnitude less cost. Because no sketch was used, this job does not
+measure the extra error MinHash would add. The hypothesis as stated predicts that normalized RF
 falls as $k$ rises, and no $k$ sweep was run here, so that prediction is untested; a sweep
 over $k$ at fixed $n$ is the obvious next run. The caveat stated in Section~1 also bounds how
 this table can be read: the reference is the exact pairwise edit-distance NJ tree, not an
@@ -541,7 +543,7 @@ eight Mash runs and 5.81--6.03 s across all eight edit runs, a spread of under 6
 expected for an $O(n^3)$ step whose cost depends on $n$ alone and not on sequence length.
 The distance stage behaves in the opposite way. Mash distance ranged from 1.78 s (NS, 838 bp)
 to 4.89 s (PB1, 2{,}274 bp), and edit distance from 661.62 s (NS) to 2{,}544.93 s (PB2),
-which is 5.09 ms per pairwise alignment over the 499{,}500 pairs. Fitting a power law to the
+which is 5.09 ms per pairwise edit distance over the 499{,}500 pairs. Fitting a power law to the
 eight edit-distance timings against median length gives an exponent of about 1.37, below the
 quadratic growth the algorithm implies; the 2.72-fold length ratio between PB2 and NS
 produced only a 3.85-fold time ratio rather than the 7.40-fold a clean $L^2$ would give.
