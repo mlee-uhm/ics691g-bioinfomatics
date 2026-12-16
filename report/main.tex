@@ -22,9 +22,10 @@ In this project, I wanted to investigate the evolutionary dynamics of viral stra
 specifically focusing on H5N1 and the phylogenetic trees created, to see how genetic
 similarities cluster together across different environments. This is an important question
 to answer, as major outbreaks frequently occur when a virus undergoes a spillover event,
-jumping from one host species to another. For example, during the H5N1 outbreak in 2024,
+jumping from one host species to another~\cite{webster1992evolution,nelson2007evolution}.
+For example, during the H5N1 outbreak in 2024,
 the avian flu jumped from its original host and started to spread in cattle, which
-eventually led to localized human infections among the farm workers. This experiment aims
+eventually led to localized human infections among the farm workers~\cite{caserta2024dairy}. This experiment aims
 to study this problem, by implementing and analyzing a phylogenetic tree based on viral
 RNA.
 
@@ -37,7 +38,8 @@ I created four hypotheses, that this paper looks at and aims to answer.
         resulting in them evolving in a similar direction.
 
   \item If we raise the $k$-mer lengths used to build our phylogenetic trees, then we will
-        have a lower normalized RF score against their edit distance counterparts, because
+        have a lower normalized Robinson--Foulds (RF) score~\cite{robinson1981rf} against
+        their edit distance counterparts, because
         with a shorter $k$-mer it is more possible for unrelated sequences to share a
         $k$-mer.
 
@@ -64,15 +66,20 @@ I created four hypotheses, that this paper looks at and aims to answer.
 
 \subsection*{Distance Metrics}
 
-To construct the trees utilizing Neighbor-Joining, we looked at two different metrics to use.
-We first looked at a variation of Levenshtein distance (edit distance), because it was a metric
-that we went over in class. However, we also decided to look at Mash distance after doing some
+To construct the trees utilizing Neighbor-Joining~\cite{saitou1987nj,studier1988nj}, we looked
+at two different metrics to use.
+We first looked at a variation of Levenshtein distance (edit distance)~\cite{levenshtein1966},
+because it was a metric
+that we went over in class. However, we also decided to look at Mash
+distance~\cite{ondov2016mash} after doing some
 more research.
 
 \subsubsection*{Levenshtein distance}
 
 Levenshtein distance, also known as edit distance, is a metric that is used to compare two
-different strings. In class, we learned to implement it using an $(m+1)$ by $(n+1)$ matrix, in
+different strings~\cite{levenshtein1966}. In class, we learned to implement it using the
+dynamic programming recurrence of Wagner and Fischer~\cite{wagner1974string}, an $(m+1)$ by
+$(n+1)$ matrix, in
 which cell $(i,j)$ holds the edit distance between the first $i$ characters in sequence $A$ and
 the first $j$ characters of $B$, including the $\epsilon$ character which denotes an empty
 string. We initialize the top row and leftmost column to the values of the index they are
@@ -105,7 +112,7 @@ where the delta function is defined as
 \label{eq:delta}
 \end{equation}
 
-Myers' implementation utilizes a trick, where we can encode an entire column as two bit
+Myers' implementation~\cite{myers1999bitvector} utilizes a trick, where we can encode an entire column as two bit
 vectors, since neighboring cells can only differ by $+1$, $0$, or $-1$. One vector marks the
 positions where the value went up and the other where it went down, and bitwise operations
 propagate that information across to the next column. For each column we only keep track of
@@ -118,12 +125,15 @@ are only looking for the edit distance between the two sequences, this is all we
 
 \subsubsection*{Mash distance}
 
-Mash distance is a metric created by Ondov et al., where instead of looking at the number of
+Mash distance is a metric created by Ondov et al.~\cite{ondov2016mash}, where instead of looking at the number of
 insertions, deletions, or substitutions needed to transform one sequence into another, we look
 at the evolutionary distance between them. Ondov et al.'s idea is to convert a sequence into a
 set of $k$-mers, which we implemented using a sliding window. The window is of length $k$ and
 slides over the sequence. In our implementation we transform each base into a 2-bit integer
 ($A = 0$, $C = 1$, $G = 2$, $T = 3$), so that each $k$-mer becomes a single $2k$-bit integer.
+
+This $k$-mer set view places the method in the alignment-free family of sequence comparison
+measures~\cite{vinga2003alignmentfree,zielezinski2017alignmentfree}.
 
 After that, we compute the Jaccard similarity between the sequences using the equation
 %
@@ -145,7 +155,8 @@ D = -\frac{1}{k}\ln\frac{2J}{1+J}.
 \label{eq:mash}
 \end{equation}
 %
-To avoid storing every $k$-mer, we hash every $k$-mer and keep only the $s$ smallest hashes.
+To avoid storing every $k$-mer, we hash every $k$-mer and keep only the $s$ smallest hashes,
+the MinHash sketch of Broder~\cite{broder1997resemblance}.
 The insight behind this is that the $s$ smallest distinct hashes of $S(A) \cup S(B)$ behave as
 a uniform random sample of the true union, so the fraction of them appearing in both sketches
 is an unbiased estimate of $J$. We did this by merging two sorted sketches and counting the
@@ -160,13 +171,94 @@ $k$-mer sets and never considers position at all. Our $k$-mers are also not cano
 against their reverse complements. This is not an issue in this project, as the GenBank records
 we use are all deposited in the same orientation, but it would be an issue for raw reads.
 
+\subsection*{Tree Building}
+
+To build the phylogenetic trees, we used the Neighbor-Joining method, a bottom up tree
+building method, proposed by Saitou and Nei~\cite{saitou1987nj}, in the $O(n^3)$ formulation
+of Studier and Keppler~\cite{studier1988nj}. We decided to use the Neighbor-Joining method
+instead of something like UPGMA, because UPGMA has assumptions that do not hold in the
+context of our data. Since we are working with viral data, we are unable to assume there is
+a strict molecular clock, which would require every lineage to accumulate genetic changes at
+a constant rate over time.
+
+The Neighbor-Joining method relies on a supplementary table called $D^{*}$, which helps us
+determine which clusters we merge. To construct $D^{*}$ we then need to find the sum for all
+of our rows. We will notate the sum of the values for row $i$ in distance matrix $D$ as
+$TotalDistance_D(i)$. Once we have calculated the total distance for each row, we can begin
+filling out the cells in $D^{*}$ using the equation:
+\begin{equation}
+    D^{*}_{i,\,j} = (n - 2)D_{i,\,j} - TotalDistance_D(i) - TotalDistance_D(j)
+\label{eq:dstar}
+\end{equation}
+
+Taking the minimum value in $D^{*}$ will tell us which cluster to join. We take the minimum
+of $D^{*}$ rather than the minimum of $D$ because two taxa can be close in $D$ simply because
+both of them evolve slowly, and subtracting the row sums corrects for that by measuring how
+close a pair is relative to how far each of them sits from everything else.
+
+When we know which cluster to join, we then need to calculate the $\Delta_{i,\,j}$ value
+which will be used to calculate the lengths of our branches in the Neighbor-Joining Tree. Our
+$\Delta_{i,\,j}$ value can be calculated using:
+\begin{equation}
+    \Delta_{i,\,j} = \frac{TotalDistance_D(i) - TotalDistance_D(j)}{n-2}
+\label{eq:delta-nj}
+\end{equation}
+
+This $\Delta_{i,\,j}$ will be used to determine the length of the branches from our cluster to
+the new node that we are joining them to. We can calculate the length of the branches from
+cluster $i$ to the new node, defined as $LimbLength(i)$, with the equation:
+\begin{equation}
+    LimbLength(i) = \frac{D_{i,\,j} + \Delta_{i,\,j}}{2} \text{ and }
+    LimbLength(j) = \frac{D_{i,\,j} - \Delta_{i,\,j}}{2}
+\label{eq:limblength}
+\end{equation}
+
+These branch lengths can come out negative when the distances are not additive, which happens
+with real data, so our implementation clamps a negative branch length to zero and moves the
+remainder onto its sibling branch, keeping the distance between the two joined clusters the
+same.
+
+Once we have calculated the branch lengths from the new node to the cluster, we need to update
+our table $D'$, which will become the new $D$ table that we use to build our phylogenetic tree
+in this algorithm. To construct $D'$, we remove the $i$-th and $j$-th row/column from our
+original distance matrix $D$ and a new row $u$ takes its place with the values:
+\begin{equation}
+    D'_{u,\,k} = \frac{D_{i,\,k} + D_{j,\,k} - D_{i,\,j}}{2}
+\label{eq:dprime}
+\end{equation}
+
+We then loop through this algorithm, until 2 clusters remain, which get joined together and
+the distance between them and the root node is half of the distance between them. It is worth
+noting that Neighbor-Joining produces an unrooted tree, so this final root node is only placed
+at the midpoint of the last pair so that we can write the tree out in Newick format. It is not
+a biological root and should not be read as the common ancestor of the strains.
+
+The runtime of this algorithm is $O(n^3)$, where $n$ is the number of taxa that we are using
+to build our tree. This is because for each iteration in our loop, we need to construct
+$D^{*}$, which takes $O(n^2)$ time as we need to fill out an $n$ by $n$ matrix. Since we need
+to build the $D^{*}$ matrix $n-2$ times, we know that the runtime of this algorithm is
+$O(n^3)$.
+
+\subsection*{Tree Comparison and the Clustering Test}
+% expand: RF definition, Fitch pass, permutation procedure
+
+Two trees are compared with the Robinson--Foulds metric~\cite{robinson1981rf}, normalized by
+the maximum number of splits; see Felsenstein~\cite{felsenstein2004inferring} for the general
+framework. To test whether host or region clusters on a tree, we count state changes with
+Fitch parsimony~\cite{fitch1971} and assess the count against the null distribution obtained
+by permuting the labels across the tips, following Maddison and
+Slatkin~\cite{maddison1991null}. The implementation is in Python and uses
+NumPy~\cite{harris2020numpy}, SciPy~\cite{virtanen2020scipy}, and
+Matplotlib~\cite{hunter2007matplotlib}.
+
 \section{Experimental Design and Datasets}
 % segments, entry counts, parameter sweeps, what ran on Koa
 
 \subsection*{Data collection}
 
 The data for this project was collected from the National Center for Biotechnology
-Information (NCBI). The data was downloaded using NCBI's Entrez system by querying it for
+Information (NCBI)~\cite{sayers2022ncbi}. The data was downloaded using NCBI's Entrez system,
+through Biopython's \texttt{Bio.Entrez} interface~\cite{cock2009biopython}, by querying it for
 \texttt{Alphainfluenzavirus[Organism] AND H5N*[All Fields]} and combining it with a segment
 title filter. For PB2 that is \texttt{(PB2[Title] OR "segment 1"[Title])}, and this was
 repeated for all eight genome segments of H5N1. We requested 2{,}000 entries per segment,
