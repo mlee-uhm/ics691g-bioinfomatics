@@ -3,17 +3,21 @@
 \usepackage{graphicx}
 \usepackage{amsmath}
 \usepackage{booktabs}
+\usepackage{subcaption}
 \usepackage{hyperref}
 
 % Draw a figure if the file has been copied into report/figures/, otherwise draw a
 % labelled placeholder box so the document still compiles.
-\newcommand{\figorbox}[2]{%
-  \IfFileExists{#2}{\includegraphics[width=#1,height=0.8\textheight,keepaspectratio]{#2}}{%
-    \fbox{\begin{minipage}[c][0.3\textwidth][c]{#1}\centering
-      \ttfamily\small missing: \detokenize{#2}\par\vspace{6pt}
+\newcommand{\figorboxh}[3]{%
+  \IfFileExists{#3}{\includegraphics[width=#1,height=#2,keepaspectratio]{#3}}{%
+    \fbox{\begin{minipage}[c][0.3\textwidth][c]{\dimexpr#1-2\fboxsep-2\fboxrule\relax}\centering
+      \ttfamily\small missing: \detokenize{#3}\par\vspace{6pt}
       \normalfont\small copy this file from \texttt{results/15856477/} on Koa
     \end{minipage}}}%
 }
+% The common case: cap the height at 0.8\textheight so a 1,000-tip tree cannot
+% overflow the page.
+\newcommand{\figorbox}[2]{\figorboxh{#1}{0.8\textheight}{#2}}
 
 \title{}
 \author{Michael Lee \\ ICS 691G, University of Hawai`i at M\=anoa}
@@ -457,6 +461,11 @@ segments, MP (982 bp) and NS (838 bp), were both the least topologically concord
 (normalized RF 0.7392 and 0.6991) and the weakest correlated, which is consistent with fewer
 $k$-mers per sequence giving a noisier Jaccard estimate.
 
+Figure~\ref{fig:pb2-metrics} shows what a normalized RF of 0.5226 looks like on the
+most concordant segment, PB2: the two trees are built from the same 1{,}000 strains and
+differ only in the distance matrix, yet they place the strains into visibly different
+clades while reproducing the same broad geographic structure.
+
 The speedups were large and roughly constant: the Mash distance matrix was between
 $312.9\times$ (MP) and $565.8\times$ (NA) faster than the edit-distance matrix on the same
 sequences.
@@ -487,6 +496,31 @@ edit-distance matrix wall-clock time divided by the Mash matrix wall-clock time 
 segment.}
 \label{tab:accuracy}
 \end{table}
+
+\begin{figure}[p]
+\centering
+\begin{subfigure}[t]{0.48\textwidth}
+  \centering
+  \figorboxh{\textwidth}{0.74\textheight}{figures/tree_pb2_edit.png}
+  \caption{Edit distance (exact pairwise).}
+  \label{fig:pb2-edit}
+\end{subfigure}
+\hfill
+\begin{subfigure}[t]{0.48\textwidth}
+  \centering
+  \figorboxh{\textwidth}{0.74\textheight}{figures/tree_pb2_mash.png}
+  \caption{Mash, $k = 11$ (exact Jaccard).}
+  \label{fig:pb2-mash}
+\end{subfigure}
+\caption{The same PB2 data, the same 1{,}000 shared strains and the same
+Neighbor-Joining algorithm, differing only in the distance matrix that was fed to it;
+tips are coloured by geography. Normalized Robinson--Foulds distance between the two
+topologies is 0.5226, the lowest of the eight segments (Table~\ref{tab:accuracy}), while
+the underlying distance matrices correlate at Pearson $r = 0.9952$. Source files:
+\texttt{results/15856477/segment\_trees\_n1000\_edit/tree\_pb2.png} and
+\texttt{results/15856477/segment\_trees\_n1000\_mash\_k11/tree\_pb2.png}.}
+\label{fig:pb2-metrics}
+\end{figure}
 
 This job answers only part of Hypothesis~2. It establishes a baseline at $k = 11$: sketching
 reproduces the \emph{distances} implied by exact pairwise alignment almost exactly
@@ -703,7 +737,7 @@ distance matrices (right). Source file:
 \label{fig:segments-mash}
 \end{figure}
 
-\begin{figure}[h]
+\begin{figure}[p]
 \centering
 \figorbox{0.49\textwidth}{figures/tree_pb2_edit.png}
 \hfill
