@@ -16,6 +16,8 @@ results/
 logs/
 *.nwk
 *.png
+# except the figures the report includes, so main.tex compiles from a fresh clone
+!report/figures/*.png
 
 # Notebook/editor cruft
 .ipynb_checkpoints/

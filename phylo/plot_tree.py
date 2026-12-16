@@ -156,7 +156,8 @@ def plot_tree(
         # A note under the legend, not a legend entry: missing metadata is not a category
         legend.get_title().set_multialignment("left")
         ax.annotate(
-            f"{n_missing} tips with no recorded {legend_title.lower()}\n"
+            f"{n_missing} tip{'s' if n_missing != 1 else ''} with no recorded "
+            f"{legend_title.lower()}\n"
             "drawn in light grey (excluded from Fitch test)",
             xy=(0, 0),
             xycoords=legend,
