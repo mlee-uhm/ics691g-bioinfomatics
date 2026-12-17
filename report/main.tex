@@ -5,6 +5,7 @@
 \usepackage{booktabs}
 \usepackage{subcaption}
 \usepackage{hyperref}
+\usepackage{placeins}
 \graphicspath{{figures/}{./}}
 
 \title{}
@@ -437,18 +438,18 @@ segment. See Table~\ref{tab:scaling} for more information.}
 \label{tab:accuracy}
 \end{table}
 
-\begin{figure}[p]
+\begin{figure}[htbp]
 \centering
 \begin{subfigure}[t] {0.48\textwidth}
     \centering
-    \includegraphics[width=\linewidth,height=0.85\textheight,keepaspectratio]{tree_pb2_edit.png}
+    \includegraphics[width=\linewidth,height=0.6\textheight,keepaspectratio]{tree_pb2_edit.png}
     \caption{Edit distance on PB2 sequence}
     \label{fig:PB2-Edit}
 \end{subfigure}
 \hfill
 \begin{subfigure}[t] {0.48\textwidth}
     \centering
-    \includegraphics[width=\linewidth,height=0.85\textheight,keepaspectratio]{tree_pb2_mash.png}
+    \includegraphics[width=\linewidth,height=0.6\textheight,keepaspectratio]{tree_pb2_mash.png}
     \caption{Mash distance on PB2 sequence}
     \label{fig:PB2-Mash}
 \end{subfigure}
@@ -668,18 +669,18 @@ distance matrices, 1{,}000 shared strains. The two strongest off-diagonal values
     \label{fig:segments-mash}
 \end{figure}
 
-\begin{figure}[p]
+\begin{figure}[htbp]
 \centering
 \begin{subfigure}[t] {0.48\textwidth}
     \centering
-    \includegraphics[width=\linewidth,height=0.85\textheight,keepaspectratio]{tree_pb2_edit.png}
+    \includegraphics[width=\linewidth,height=0.6\textheight,keepaspectratio]{tree_pb2_edit.png}
     \caption{Neighbor-Joining Tree Built Using Edit distance on PB2 sequence}
     \label{fig:PB2-Edit-RF}
 \end{subfigure}
 \hfill
 \begin{subfigure}[t] {0.48\textwidth}
     \centering
-    \includegraphics[width=\linewidth,height=0.85\textheight,keepaspectratio]{tree_ha_edit.png}
+    \includegraphics[width=\linewidth,height=0.6\textheight,keepaspectratio]{tree_ha_edit.png}
     \caption{Neighbor-Joining Tree Built Using Edit distance on HA sequence}
     \label{fig:HA-Edit-RF}
 \end{subfigure}
@@ -692,6 +693,7 @@ similar trees under edit distance (normalized RF 0.7793).}
 \section{Discussion and Future Work}
 % what the numbers mean, where the method breaks down
 
+\FloatBarrier
 \bibliographystyle{plain}
 \bibliography{references}
 
