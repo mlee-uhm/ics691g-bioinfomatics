@@ -6,18 +6,20 @@
 \usepackage{subcaption}
 \usepackage{hyperref}
 \usepackage{placeins}
-\graphicspath{{figures/}{./}}
 
-\title{Title}
-\author{Michael Lee \\ ICS 691G, University of Hawai`i at M\=anoa}
+\title{Alignment-Free K-mer (Mash) Distances and Neighbor-Joining Trees for H5N
+Influenza}
+\author{Michael Lee \\ ICS 691G, University of Hawaii at Manoa}
 \date{\today}
 
 
 
 \begin{document}
 \maketitle
-\noindent \textbf{GitHub Repository:} \url{https://github.com/mlee-uhm/ics691g-bioinformatics}
-\vspace{1em} % Adds a little space below the link
+\begin{center}
+\textbf{GitHub Repository:} \url{https://github.com/mlee-uhm/ics691g-bioinformatics}
+\end{center}
+\vspace{1em}
 
 
 \begin{abstract}
@@ -343,7 +345,7 @@ MP  & 33{,}253 & 2{,}000 & 1{,}997 & 1{,}981 & \phantom{0}982 \\
 NS  & 33{,}170 & 2{,}000 & 1{,}998 & 1{,}982 & \phantom{0}838 \\
 \bottomrule
 \end{tabular}
-\caption{Statistics for Each H5N1 Segment Downloaded}
+\caption{Statistics for Each H5N Segment Downloaded}
 \label{tab:dataset}
 \end{table}
 
@@ -478,9 +480,7 @@ To test the prediction directly, we ran a second experiment on PB2 alone. We dre
 from the 1{,}997 PB2 sequences that passed filtering, built the edit-distance NJ reference tree
 once, and built a Mash tree for every combination of $k \in \{5, 7, 9, 11, 13, 15, 17, 21\}$
 and MinHash sketch size $s \in \{100, 500, 1{,}000\}$, plus exact Jaccard over all $k$-mers
-(Table~\ref{tab:ksweep}). This is the first run in which we use
-% Figure~\ref{fig:ksweep} (accuracy curve) removed: accuracy_pb2_n300_ref-edit.png is not in
-% figures/. Add the figure and restore this reference if the PNG is copied in.
+(Table~\ref{tab:ksweep}, Figure~\ref{fig:ksweep}). This is the first run in which we use
 MinHash sketches instead of exact Jaccard, so it also measures the extra error that sketching
 adds, which the $k = 11$ results above could not. These numbers should not be compared with
 Table~\ref{tab:accuracy}: that table covers eight segments at 1{,}000 leaves, this one a single
@@ -528,7 +528,7 @@ $s = 100$ column is also visibly non-monotonic in $k$ (0.6734 at $k = 13$, 0.585
 0.6465 at $k = 17$), which is what MinHash sampling noise looks like when each Jaccard estimate
 rests on only 100 hashes.
 
-Additionally, raising the $k$ value only helps at the low end. In the exact column, normalized RF drops from 0.5657 at $k = 5$ to 0.4108 at $k = 7$, then begins to slowly rise back up. This follows a similar pattern that we can see when $s = 1000$. We can see that it too sharply drops from 0.5657 at $k = 5$ to 0.4411 when $k = 7$, before slowly rising back up. This is contrary to what we predicted earlier in our hypothesis, which was as our $k$-mer length decreases, our Robinson--Foulds value improves, because it makes collision of k-mers more difficult. Our best explanation for the rise after that, which we did not test, is that a single substitution destroys up to $k$ overlapping $k$-mers, so with larger $k$ the Jaccard index of more divergent pairs falls toward zero and those distances become less informative for placing deep splits. 
+Additionally, raising the $k$ value only helps at the low end. In the exact column, normalized RF drops from 0.5657 at $k = 5$ to 0.4108 at $k = 7$, then begins to slowly rise back up. This follows a similar pattern that we can see when $s = 1000$. We can see that it too sharply drops from 0.5657 at $k = 5$ to 0.4411 when $k = 7$, before slowly rising back up. This is contray to what we predicted earlier in our hypothesis, which was as our $k$-mer length decreases, our Robinson--Foulds value improves, because it make conlision of k-mers more difficult. Our best explanation for the rise after that, which we did not test, is that a single substitution destroys up to $k$ overlapping $k$-mers, so with larger $k$ the Jaccard index of more divergent pairs falls toward zero and those distances become less informative for placing deep splits. 
 
 \subsection*{Hypothesis 3: Runtime}
 
@@ -609,7 +609,7 @@ each row is measured from the previous row's $n$ to this one.}
     \label{fig:nsweep}
 \end{figure}
 
-The values in Table~\ref{tab:nsweep} and Figure~\ref{fig:nsweep}, we can see that as the number of sequences rises (N) the runtime approaches the theoretical runtime. For both the Mash Distance and Neighbor-Joining lines, we can see that at smaller values of N, they are distant from the theoretical runtime. This is due to the overhead that we do not consider in the theoretical runtime. However, as N increases, the overhead required for these algorithms becomes less and less prominent, thus it approaches the theoretical values.
+The values in Table~\ref{tab:scaling} and Figure~\ref{fig:nsweep}, we can see that as the number of sequences rises (N) the runtime approaches the theoretical runtime. For both the Mash Distance and Neighbor-Joining lines, we an see that at smaller values of N, they are distant from the theoretical runtime. This is due to the overhead that we do not consider in the theoretical runtime. However, as N increases, the overhead required for these algorithms becomes less and less prominent, thus it approaches the theoretical values.
 
 \subsection*{Hypothesis 4: Segment Congruence and Reassortment}
 
@@ -621,7 +621,7 @@ The mean pairwise normalized RF was 0.8383 under edit distance and 0.8689 under 
 two segments produce close to the same topology at this scale. Both metrics agree that the
 most discordant pair is NA--MP (0.8857 edit, 0.9198 Mash). They disagree on the most
 concordant pair: PB2--HA (0.7793) under edit distance and PB2--PB1 (0.8164) under Mash.
-Figure~\ref{fig:NJ-PB2-HA} shows the PB2 and HA edit-distance trees side by side.
+Figure~\ref{fig:trees} shows the PB2 and HA edit-distance trees side by side.
 
 In our hypothesis, we predicted that the polymerase and NP segments would agree with one another
 more than with the surface segments HA and NA. The evidence is mixed and partly contrary.
@@ -775,8 +775,7 @@ distance matrices, 1{,}000 shared strains. The two strongest off-diagonal values
 \end{subfigure}
 \caption{Neighbor-Joining trees for PB2 (left) and HA (right) built from edit distance over
 the same 1{,}000 shared strains, with tips colored by geography. These are the most
-similar trees under edit distance (normalized RF 0.7793). The PB2 tree is the same one shown in
-Figure~\ref{fig:PB2-Edit}, repeated here for comparison.}
+similar trees under edit distance (normalized RF 0.7793).}
 \label{fig:NJ-PB2-HA}
 \end{figure}
 
@@ -817,9 +816,9 @@ no bootstrap support, much of the disagreement may be noise in shallow branches 
 true conflict between segments.
 
 \subsection*{Limitations and Future Work}
-There were many limitations and improvements that could be done to this work. One main limitation and concern is that the data we collected was predominantly collected in the USA, which resulted in 1,600 of our 2,000 records to be from the USA. Additionally, we calculated our RF accuracy on our edit distance trees, which is not a known true phylogeny. Thus, we measured the agreement between our two methods and not the correctness of them. There was also issues with the host labels, as they were not consistent, which could be inflating the host counts.
+There were many limitations and improvements that could be done to this work. One main limitation and concern is that the data we collected was prodominetly collected in the USA, which resulting in 1,600 of our 2,000 records to be from the USA. Additionally, we calculated our RF accurary on our edit distance trees, which is not a known true phlogony. Thus, we measured the agreement between our two methods and not the correctness of them. There was also issues with the host labels, as they were not consistenct, which could be inflating the host counts.
 
-Some future work to be done is to add bootstrapping to all of our experiments. This would allow us to determine which splits were well supported and not likely due to chance. We could also regroup the hosts to be larger categories than the species. If we ran it on labels such as mammals and poultry, we could determine whether or not the host signal is actually weak like this paper suggests, or if it was due to having 190 different hosts.
+Some future work to be done is to add bootstrapping to all of our experiments. This would allow us to determine which splits were well supported and not likely due to chance. We could also regroup the hosts to be larger categories than the species. If we ran it on labels such as mammals and poultry, we could determine whether or not the host signal is actually weak like this paper suggests, or if is was due to having 190 different hosts.
 
 \FloatBarrier
 \bibliographystyle{plain}
