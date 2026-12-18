@@ -256,6 +256,7 @@ output to `results/$SLURM_JOB_ID/`. Logs land in `logs/<job-name>_<job-id>.out`.
 main.py             CLI: download -> filter -> distance -> NJ -> Fitch test -> plots
 benchmark.py        Experiment driver: `accuracy` (H2), `scaling` (H3) and `segments` (H4)
                     subcommands
+replot_trees.py     Redraw per-segment tree PNGs from saved Newick files
 run_cpu.slurm       Koa batch script (CPU partition)
 phylo/
   config.py           Segment definitions, Entrez query builder, defaults
@@ -265,6 +266,7 @@ phylo/
                       Mash distance D = -ln(2J/(1+J))/k
   edit_distance.py    Myers bit-parallel Levenshtein distance matrix
   neighbor_joining.py Saitou-Nei Neighbor-Joining, O(N^3), with Newick serialization
+  compare_edit.py     Mash vs. edit-distance tree comparison behind main.py --compare-edit
   metrics.py          Newick parser, unrooted Robinson-Foulds, Fitch parsimony +
                       Maddison-Slatkin permutation test
   segment_compare.py  Strain matching across segments, per-segment trees on a shared leaf
@@ -272,6 +274,7 @@ phylo/
   plot_tree.py        Metadata-colored tree figures, scaling curves, accuracy curves,
                       cross-segment heatmaps
 data/               Downloaded GenBank files (gitignored)
+report/             LaTeX final report: main.tex, references.bib, figures/
 Midterm_Checkpoint.ipynb   Midterm notebook snapshot (k=5, unfiltered 100-record toy set)
 ```
 

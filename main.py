@@ -10,7 +10,7 @@ import time
 import tracemalloc
 
 import phylo.config as config
-from phylo.benchmark import compare_mash_vs_edit
+from phylo.compare_edit import compare_mash_vs_edit
 from phylo.data_loader import download_h5n_data, load_genbank
 from phylo.edit_distance import edit_distance_matrix
 from phylo.kmer_distance import kmer_distance_matrix

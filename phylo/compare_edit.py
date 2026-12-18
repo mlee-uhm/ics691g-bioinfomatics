@@ -34,14 +34,14 @@ def run_distance_pipeline(name, dist_fn, sequences, seq_ids, nj_fn):
 
 
 def compare_mash_vs_edit(
-    sequences, 
-    seq_ids, 
-    host_by_id, 
-    geo_by_id, 
-    mash_fn, 
-    nj_fn, 
-    k=11, 
-    sketch_size=None, 
+    sequences,
+    seq_ids,
+    host_by_id,
+    geo_by_id,
+    mash_fn,
+    nj_fn,
+    k=11,
+    sketch_size=None,
     permutations=1000
 ):
     """Run Mash and edit-distance NJ pipelines on the same sequences and compare speed and topology."""
