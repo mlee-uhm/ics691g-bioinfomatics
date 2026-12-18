@@ -252,7 +252,7 @@ $O(n^3)$.
 \subsection*{Tree Comparison and the Clustering Test}
 
 Two trees are compared with the Robinson--Foulds metric~\cite{robinson1981rf}, normalized by
-the maximum number of splits; see Felsenstein~\cite{felsenstein2004inferring} for the general
+the maximum number of splits. See Felsenstein~\cite{felsenstein2004inferring} for the general
 framework. To test whether host or region clusters on a tree, we count state changes with
 Fitch parsimony~\cite{fitch1971} and assess the count against the null distribution obtained
 by permuting the labels across the tips, following Maddison and
@@ -339,7 +339,7 @@ For every segment and both distance metrics, the observed Fitch parsimony score 
 geography and for host was far below the permutation null. Table~\ref{tab:fitch} gives the
 observed transition counts and $z$-scores. Geography required only 14--18 state changes
 across a 1{,}000-tip tree, against a null mean roughly 60 to 66 standard deviations higher
-in every case; host required 482--567 changes, 45 to 62 standard deviations below its null.
+in every case. The host required 482--567 changes, 45 to 62 standard deviations below its null.
 Every one of the 32 tests returned $p = 0.0010$. That value is the floor of the test rather
 than a measurement: with 1{,}000 tip-shuffling permutations the reported $p$ is
 $(\#\{s \le \text{observed}\} + 1)/(1000+1)$, so the smallest attainable value is
@@ -455,8 +455,8 @@ segment. See Table~\ref{tab:scaling} for more information.}
     \label{fig:PB2-Mash}
 \end{subfigure}
 \caption{The same PB2 data, the same 1{,}000 shared strains and the same
-Neighbor-Joining algorithm, differing only in the distance matrix that was fed to it;
-tips are colored by geography.}
+Neighbor-Joining algorithm, differing only in the distance matrix that was fed to it. 
+Tips are colored by geography.}
 \label{fig:pb2-metrics}
 \end{figure}
 
@@ -495,8 +495,8 @@ Mean & 0.6629 & 0.5406 & 0.4962 & 0.4718 \\
 \end{tabular}
 \caption{Normalized Robinson--Foulds distance between the Mash tree and the
 edit-distance reference tree on PB2, $n = 300$ strains, across $k$-mer length and
-MinHash sketch size. ``Exact'' uses all $k$-mers with no sketching. Lower is better;
-the best $k$ in each column is in bold.}
+MinHash sketch size. ``Exact'' uses all $k$-mers with no sketching. A lower value is better.
+The best $k$ in each column is in bold.}
 \label{tab:ksweep}
 \end{table}
 
@@ -598,7 +598,7 @@ each row is measured from the previous row's $n$ to this one.}
 \begin{figure}[h]
     \centering
     \includegraphics[width=1\linewidth]{scaling_graph.png}
-    \caption{Left: runtime of the Mash distance stage and of Neighbor-Joining against $n$ on log-log axes, with $O(n^2)$ and $O(n^3)$ reference lines anchored at the largest $n$ Right: peak traced memory against $n$. NS segment, $k = 11$; the same data as Table~\ref{tab:nsweep}.}
+    \caption{Left: runtime of the Mash distance stage and of Neighbor-Joining against $n$ on log-log axes, with $O(n^2)$ and $O(n^3)$ reference lines anchored at the largest $n$ Right: peak traced memory against $n$. NS segment, $k = 11$ (The same data as Table~\ref{tab:nsweep}).}
     \label{fig:nsweep}
 \end{figure}
 
@@ -614,7 +614,7 @@ exponents climb toward the predicted 2 and 3: the Mash stage reaches 1.77 and Ne
 
 Tables~\ref{tab:rf-edit} and~\ref{tab:rf-mash} give the pairwise normalized RF distances
 between the eight per-segment trees under each metric, and Tables~\ref{tab:rho-edit}
-and~\ref{tab:rho-mash} the Spearman correlations of the corresponding distance matrices;
+and~\ref{tab:rho-mash} the Spearman correlations of the corresponding distance matrices.
 Figures~\ref{fig:segments-edit} and~\ref{fig:segments-mash} show both as heatmaps.
 The mean pairwise normalized RF was 0.8383 under edit distance and 0.8689 under Mash, so no
 two segments produce close to the same topology at this scale. Both metrics agree that the
@@ -672,7 +672,7 @@ NS  & 0.866 & 0.873 & 0.868 & 0.865 & 0.869 & 0.863 & 0.885 & --- \\
 \bottomrule
 \end{tabular}
 \caption{Pairwise normalized Robinson--Foulds distance between the eight edit-distance
-segment trees, 1{,}000 shared strains. Mean 0.8383; most concordant PB2--HA (0.7793), most
+segment trees, 1{,}000 shared strains. Mean valoe of 0.8383. Most concordant PB2--HA (0.7793), most
 discordant NA--MP (0.8857), both in bold at full precision in the text.}
 \label{tab:rf-edit}
 \end{table}
@@ -695,7 +695,7 @@ NS  & 0.886 & 0.889 & 0.887 & 0.883 & 0.892 & 0.899 & 0.909 & --- \\
 \bottomrule
 \end{tabular}
 \caption{Pairwise normalized Robinson--Foulds distance between the eight Mash ($k = 11$)
-segment trees, 1{,}000 shared strains. Mean 0.8689; most concordant PB2--PB1 (0.8164), most
+segment trees, 1{,}000 shared strains. Mean value of 0.8689. Most concordant PB2--PB1 (0.8164), most
 discordant NA--MP (0.9198).}
 \label{tab:rf-mash}
 \end{table}
