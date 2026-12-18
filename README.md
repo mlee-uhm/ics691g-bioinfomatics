@@ -49,8 +49,8 @@ downloading anything.
 ### On your own machine (macOS / Linux terminal)
 
 ```bash
-git clone https://github.com/mlee-uhm/ics691g-bioinfomatics.git
-cd ics691g-bioinfomatics
+git clone https://github.com/mlee-uhm/ics691g-bioinformatics.git
+cd ics691g-bioinformatics
 ./setup.sh
 source .venv/bin/activate
 python main.py --segment HA --entries 100 --k 11 --save-dir results/quickstart
@@ -68,8 +68,8 @@ On Windows, use WSL, or run the steps by hand: `py -m venv .venv`,
 
 ```bash
 # On a Koa login node, in your home or project directory
-git clone https://github.com/mlee-uhm/ics691g-bioinfomatics.git   # or rsync/scp it from your laptop
-cd ics691g-bioinfomatics
+git clone https://github.com/mlee-uhm/ics691g-bioinformatics.git   # or rsync/scp it from your laptop
+cd ics691g-bioinformatics
 ./setup.sh                                        # loads Koa's Python module, builds .venv
 sbatch --time=00:15:00 --mem=4G --cpus-per-task=2 run_cpu.slurm --segment HA --entries 200 --k 11
 squeue -u $USER                                   # watch the job
