@@ -13,15 +13,12 @@ Influenza}
 \author{Michael Lee \\ ICS 691G, University of Hawai`i at M\=anoa}
 \date{\today}
 
-
-
 \begin{document}
 \maketitle
 \begin{center}
 \textbf{GitHub Repository:} \url{https://github.com/mlee-uhm/ics691g-bioinformatics}
 \end{center}
 \vspace{1em}
-
 
 \begin{abstract}
 In this paper, we looked at H5N1 viral data and constructed phylogenetic trees using
@@ -77,15 +74,7 @@ I created four hypotheses, that this paper looks at and aims to answer.
         internal-gene backbones.
 \end{enumerate}
 
-% Caveat for Hypothesis 2, also in the README: the reference is the exact pairwise
-% edit-distance NJ tree, not an MSA or maximum-likelihood tree and not a known true
-% phylogeny, so a low RF shows that sketching reproduces the topology implied by exact
-% pairwise distances, not that either tree recovers the real evolutionary history.
-% Expand this in the Discussion.
-
 \section{Methods}
-% distance measures, tree building, the statistical test
-% complexity analysis for each stage
 
 \subsection*{Distance Metrics}
 
@@ -265,7 +254,6 @@ to build the $D^{*}$ matrix $n-2$ times, we know that the runtime of this algori
 $O(n^3)$.
 
 \subsection*{Tree Comparison and the Clustering Test}
-% expand: RF definition, Fitch pass, permutation procedure
 
 Two trees are compared with the Robinson--Foulds metric~\cite{robinson1981rf}, normalized by
 the maximum number of splits; see Felsenstein~\cite{felsenstein2004inferring} for the general
@@ -277,7 +265,6 @@ NumPy~\cite{harris2020numpy}, SciPy~\cite{virtanen2020scipy}, and
 Matplotlib~\cite{hunter2007matplotlib}.
 
 \section{Experimental Design and Datasets}
-% segments, entry counts, parameter sweeps, what ran on Koa
 
 \subsection*{Data collection}
 
@@ -323,7 +310,7 @@ All eight segments were requested with 2{,}000 entries each, and NCBI returned 2
 records for each of the eight queries out of between 32{,}673 and 37{,}905 matching
 records. After the $\pm 15\%$ median-length filter and strain-name parsing, between
 1{,}981 and 2{,}000 records survived per segment, which collapsed to between 1{,}965 and
-1{,}984 distinct strains once duplicate strain names were resolved in favour of the
+1{,}984 distinct strains once duplicate strain names were resolved in favor of the
 longest deposit. Table~\ref{tab:dataset} reports the per-segment counts and the median
 retained sequence length, which ranges over a factor of 2.7 from NS (838 bp) to PB2
 (2{,}280 bp). Collection years span 1975--2026 (1983--2026 for MP), and the metadata are
@@ -475,7 +462,7 @@ segment. See Table~\ref{tab:scaling} for more information.}
 \end{subfigure}
 \caption{The same PB2 data, the same 1{,}000 shared strains and the same
 Neighbor-Joining algorithm, differing only in the distance matrix that was fed to it;
-tips are coloured by geography.}
+tips are colored by geography.}
 \label{fig:pb2-metrics}
 \end{figure}
 
@@ -798,7 +785,6 @@ similar trees under edit distance (normalized RF 0.7793).}
 \end{figure}
 
 \section{Discussion and Future Work}
-% what the numbers mean, where the method breaks down
 \subsection*{Hypothesis Results}
 The first hypothesis was supported. Geography clustered more strongly than host on every
 segment and under both distance metrics. On the same trees, geography required only 14 to
