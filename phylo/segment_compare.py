@@ -10,8 +10,8 @@ Two complementary comparisons are reported:
 
 * **Normalized Robinson-Foulds** on the topologies (discrete, ignores branch lengths).
 * **Matrix correlation** (Pearson and Spearman on the pairwise distances, the statistic
-  behind a Mantel test) on the distance matrices themselves, which is sensitive to
-  branch-length structure that RF throws away.
+behind a Mantel test) on the distance matrices themselves, which is sensitive to
+branch-length structure that RF throws away.
 """
 
 import csv
