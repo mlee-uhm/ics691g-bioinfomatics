@@ -1,3 +1,5 @@
+"""Alignment-free Mash distance from k-mer sets (exact Jaccard or MinHash sketches)."""
+
 import warnings
 import numpy as np
 from scipy import sparse
@@ -78,6 +80,7 @@ def _minhash_jaccard(kmer_sets, sketch_size):
         h = np.sort(_hash64(km))[:s]
         S[r, : len(h)] = h
 
+    # Compare sketch i against all later sketches in one vectorized step
     J = np.eye(n, dtype=np.float64)
     for i in range(n - 1):
         others = S[i + 1 :]
@@ -87,6 +90,7 @@ def _minhash_jaccard(kmer_sets, sketch_size):
         # A hash in both sketches appears twice in a row (a single sketch has no duplicates)
         dup_next = np.zeros_like(real)
         dup_next[:, :-1] = (merged[:, 1:] == merged[:, :-1]) & real[:, :-1]
+        # Mark the first occurrence of each distinct hash in the merged row
         first = real.copy()
         first[:, 1:] &= merged[:, 1:] != merged[:, :-1]
         # Keep only the first s distinct values of the union (the union sketch)
@@ -116,8 +120,11 @@ def kmer_distance_matrix(seqs, k=11, sketch_size=None):
         sketch_size: If None (default), use the exact Jaccard over all k-mers. If an
             integer s, estimate J from bottom-s MinHash sketches, as Mash does.
     """
+    # 1. Each sequence -> its set of distinct k-mer codes
     kmer_sets = _encode_kmers(seqs, k)
     n = len(kmer_sets)
+
+    # 2. Pairwise Jaccard similarity, exact or estimated
 
     if sketch_size is None:
         J = _exact_jaccard(kmer_sets)
@@ -133,6 +140,7 @@ def kmer_distance_matrix(seqs, k=11, sketch_size=None):
             UserWarning,
         )
 
+    # 3. Jaccard -> Mash distance (pairs with J = 0 keep the cap of 1.0)
     D = np.ones((n, n), dtype=np.float64)
     pos = J > 0
     D[pos] = -np.log(2.0 * J[pos] / (1.0 + J[pos])) / k

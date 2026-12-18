@@ -1,3 +1,5 @@
+"""Project-wide settings: NCBI credentials, segment definitions and default parameters."""
+
 import os
 
 # NCBI Entrez settings (read from the environment to keep personal details off GitHub).
@@ -8,7 +10,9 @@ NCBI_API_KEY = os.getenv("NCBI_API_KEY")
 NCBI_EMAIL = os.getenv("NCBI_EMAIL")
 BASE_ORGANISM_QUERY = "Alphainfluenzavirus[Organism] AND H5N*[All Fields]"
 
-# Homologous Influenza A viral genome segment definitions
+# Homologous Influenza A viral genome segment definitions.
+# segment_num: GenBank /segment number; keywords: CDS product names used to confirm a
+# record's segment; ncbi_filter: the Title clause added to the Entrez search.
 SEGMENTS = {
     "PB2": {
         "segment_num": "1",
@@ -56,7 +60,7 @@ SEGMENTS = {
 DEFAULT_SEGMENT = "HA"
 DEFAULT_ENTRIES = 100
 DATA_DIR = "data"
-DEFAULT_LENGTH_TOLERANCE = 0.15
+DEFAULT_LENGTH_TOLERANCE = 0.15  # keep sequences within +/-15% of the median length
 DEFAULT_K_MER_SIZE = 11
 
 

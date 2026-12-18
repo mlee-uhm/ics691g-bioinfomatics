@@ -1,3 +1,5 @@
+"""Side-by-side Mash vs. edit-distance tree benchmark used by main.py --compare-edit."""
+
 import time
 import tracemalloc
 from phylo.edit_distance import edit_distance_matrix
@@ -6,6 +8,7 @@ from phylo.metrics import robinson_foulds, fitch_parsimony_test
 
 def run_distance_pipeline(name, dist_fn, sequences, seq_ids, nj_fn):
     """Run a distance function + Neighbor-Joining and capture runtime & peak memory."""
+    # tracemalloc records peak Python memory across both steps
     tracemalloc.start()
 
     t0 = time.perf_counter()
@@ -50,6 +53,7 @@ def compare_mash_vs_edit(
         nj_fn,
     )
 
+    # Topology agreement and how much faster Mash builds its distance matrix
     rf = robinson_foulds(mash_res["newick"], edit_res["newick"])
     speedup = edit_res["dist_time"] / mash_res["dist_time"] if mash_res["dist_time"] > 0 else float("inf")
 
@@ -66,6 +70,7 @@ def compare_mash_vs_edit(
         f"(normalized RF={rf['normalized_rf']:.4f}, shared_leaves={rf['shared_leaves']})"
     )
 
+    # Clustering test on each tree: fewer host/geography changes than chance = clustering
     for res in (mash_res, edit_res):
         host_f = fitch_parsimony_test(res["newick"], host_by_id, n_permutations=permutations)
         geo_f = fitch_parsimony_test(res["newick"], geo_by_id, n_permutations=permutations)
