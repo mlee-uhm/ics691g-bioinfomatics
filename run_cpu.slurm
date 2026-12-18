@@ -29,17 +29,12 @@ mkdir -p logs results
 # Load the same Python module that ./setup.sh built .venv with. The venv's python is a
 # link to the module's interpreter, which needs the module's libraries on the path, so
 # this must happen before activating .venv. Override with PYTHON_MODULE=... sbatch ...
-PYTHON_MODULE="${PYTHON_MODULE:-lang/Python/3.13.5-GCCcore-14.3.0}"
-if ! type module >/dev/null 2>&1; then
-    for f in /etc/profile.d/lmod.sh /etc/profile.d/modules.sh; do
-        if [ -f "$f" ]; then set +u; source "$f"; set -u; break; fi
-    done
-fi
-if type module >/dev/null 2>&1; then
-    set +u   # Lmod's scripts reference unset variables
-    module purge
-    module load "${PYTHON_MODULE}"
-    set -u
+# load_python_module.sh also rebuilds the `module` command, which batch shells may lack.
+set +u   # Lmod's scripts reference unset variables
+source ./load_python_module.sh
+set -u
+if type module >/dev/null 2>&1 && [ "$PYTHON_MODULE_LOADED" != 1 ]; then
+    exit 1
 fi
 
 # Activate the virtual environment created by ./setup.sh

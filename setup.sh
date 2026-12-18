@@ -16,18 +16,9 @@ RUN_CHECK=1
 [[ "${1:-}" == "--no-check" ]] && RUN_CHECK=0
 
 # --- 1. On a cluster, load a recent Python module -----------------------------
-# `module` is a shell function that Lmod defines in login shells; source it if missing.
-if ! type module >/dev/null 2>&1; then
-    for f in /etc/profile.d/lmod.sh /etc/profile.d/modules.sh /usr/share/lmod/lmod/init/bash; do
-        [[ -f "$f" ]] && source "$f" && break
-    done
-fi
-if type module >/dev/null 2>&1 && [[ -z "${PYTHON:-}" ]]; then
-    echo ">> Loading module ${PYTHON_MODULE}"
-    module purge >/dev/null 2>&1 || true
-    if ! module load "${PYTHON_MODULE}"; then
-        echo "!! Could not load ${PYTHON_MODULE}. List options with 'module avail lang/Python'"
-        echo "   and rerun with PYTHON_MODULE=<name> ./setup.sh"
+if [[ -z "${PYTHON:-}" ]]; then
+    source ./load_python_module.sh
+    if type module >/dev/null 2>&1 && [[ "$PYTHON_MODULE_LOADED" != 1 ]]; then
         exit 1
     fi
 fi
@@ -45,6 +36,7 @@ fi
 if [[ -z "${PYTHON:-}" ]]; then
     echo "!! Python 3.10 or newer not found. Install it (python.org, Homebrew, conda...) or"
     echo "   point to one with PYTHON=/path/to/python3 ./setup.sh"
+    echo "   On Koa: run 'module load ${PYTHON_MODULE:-lang/Python/3.13.5-GCCcore-14.3.0}' first."
     exit 1
 fi
 echo ">> Using $("$PYTHON" --version 2>&1) at $(command -v "$PYTHON")"
