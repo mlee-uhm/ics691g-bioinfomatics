@@ -21,7 +21,7 @@ Influenza}
 \vspace{1em}
 
 \begin{abstract}
-In this paper, we looked at H5N1 viral data and constructed phylogenetic trees using
+In this paper, we examined H5N1 viral data and constructed phylogenetic trees using
 Neighbor-Joining on all eight genome segments from 2{,}000 records each, using Levenshtein
 distance and Mash $k$-mer distance. To evaluate our trees, we used the
 normalized Robinson--Foulds distance, the Spearman correlation of the distance matrices, and a
@@ -32,24 +32,23 @@ matrices closely, at Spearman $\rho \ge 0.945$, while recovering only about 40\%
 and did so 313 to 566 times faster. We also found that the trees built from different segments
 disagree substantially, with a mean normalized RF of 0.84, and that the split which emerges is
 between short and long segments rather than between surface and internal ones. This suggests
-that alignment-free $k$-mer distance is good enough to recover broad structure and clustering
+that alignment-free $k$-mer distance is sufficient to recover broad structure and clustering
 signal at a much lower cost, but is not reliable at the level of individual splits.
 \end{abstract}
 
 \section{Introduction and Motivation}
 
-In this project, I wanted to investigate the evolutionary dynamics of viral strains,
-specifically focusing on H5N1 and the phylogenetic trees created, to see how genetic
-similarities cluster together across different environments. This is an important question
+In this project, we investigate the evolutionary dynamics of viral strains, focusing on
+H5N1 and the phylogenetic trees built from it, in order to determine how genetic
+similarities cluster across different environments. This is an important question
 to answer, as major outbreaks frequently occur when a virus undergoes a spillover event,
 jumping from one host species to another~\cite{webster1992evolution,nelson2007evolution}.
 For example, during the H5N1 outbreak in 2024,
 the avian flu jumped from its original host and started to spread in cattle, which
-eventually led to localized human infections among the farm workers~\cite{caserta2024dairy}. This experiment aims
-to study this problem, by implementing and analyzing a phylogenetic tree based on viral
-RNA.
+eventually led to localized human infections among the farm workers~\cite{caserta2024dairy}. This study addresses that problem by
+implementing and analyzing phylogenetic trees built from viral RNA.
 
-I created four hypotheses, that this paper looks at and aims to answer.
+We state four hypotheses, which the rest of this paper tests.
 
 \begin{enumerate}
   \item If we create a phylogenetic tree on the H5N1 RNA, then we will create a
@@ -78,19 +77,17 @@ I created four hypotheses, that this paper looks at and aims to answer.
 
 \subsection*{Distance Metrics}
 
-To construct the trees utilizing Neighbor-Joining~\cite{saitou1987nj,studier1988nj}, we looked
-at two different metrics to use.
-We first looked at a variation of Levenshtein distance (edit distance)~\cite{levenshtein1966},
-because it was a metric
-that we went over in class. However, we also decided to look at Mash
-distance~\cite{ondov2016mash} after doing some
-more research.
+To build the trees with Neighbor-Joining~\cite{saitou1987nj,studier1988nj}, we evaluated two
+distance metrics. The first is Levenshtein distance (edit distance)~\cite{levenshtein1966},
+which compares two sequences position by position and is exact but expensive. The second is
+Mash distance~\cite{ondov2016mash}, an alignment-free alternative that we included to test
+whether a far cheaper metric recovers the same structure.
 
 \subsubsection*{Levenshtein distance}
 
 Levenshtein distance, also known as edit distance, is a metric that is used to compare two
-different strings~\cite{levenshtein1966}. In class, we learned to implement it using the
-dynamic programming recurrence of Wagner and Fischer~\cite{wagner1974string}, an $(m+1)$ by
+different strings~\cite{levenshtein1966}. We computed it with the dynamic programming
+recurrence of Wagner and Fischer~\cite{wagner1974string}, an $(m+1)$ by
 $(n+1)$ matrix, in
 which cell $(i,j)$ holds the edit distance between the first $i$ characters in sequence $A$ and
 the first $j$ characters of $B$, including the $\epsilon$ character which denotes an empty
@@ -124,7 +121,7 @@ where the delta function is defined as
 \label{eq:delta}
 \end{equation}
 
-Myers' implementation~\cite{myers1999bitvector} utilizes a trick, where we can encode an entire column as two bit
+Myers' implementation~\cite{myers1999bitvector} encodes an entire column as two bit
 vectors, since neighboring cells can only differ by $+1$, $0$, or $-1$. One vector marks the
 positions where the value went up and the other where it went down, and bitwise operations
 propagate that information across to the next column. For each column we only keep track of
@@ -189,9 +186,8 @@ we use are all deposited in the same orientation, but it would be an issue for r
 
 To build the phylogenetic trees, we used the Neighbor-Joining method, a bottom up tree
 building method, proposed by Saitou and Nei~\cite{saitou1987nj}, in the $O(n^3)$ formulation
-of Studier and Keppler~\cite{studier1988nj}. We decided to use the Neighbor-Joining method
-instead of something like UPGMA, because UPGMA has assumptions that do not hold in the
-context of our data. Since we are working with viral data, we are unable to assume there is
+of Studier and Keppler~\cite{studier1988nj}. We chose Neighbor-Joining over UPGMA, because
+UPGMA makes assumptions that do not hold for our data. Since we are working with viral data, we are unable to assume there is
 a strict molecular clock, which would require every lineage to accumulate genetic changes at
 a constant rate over time.
 
@@ -282,12 +278,10 @@ case was folded and a trailing subtype such as \texttt{(H5N1)} was stripped. Thi
 pairs the same isolate across segments, since each segment of an isolate is deposited under
 its own accession.
 
-To ensure that the data collected was correct, we looked at the segment qualifier of each
-record, to confirm that it was the segment we were looking for. We also looked at the CDS
-product annotations and the description, because not every record carries the
-\texttt{/segment} qualifier. After confirming that we collected the correct sequences from
-the NCBI database, we then looked at the host and the geographic location that the sample was
-collected from. Geographic values were truncated at the colon, so that \texttt{USA: Iowa}
+To confirm that the records we collected were the ones we intended, we checked the
+\texttt{/segment} qualifier of each record. We also inspected the CDS product annotations and
+the description, because not every record carries that qualifier. Once the sequences were
+confirmed, we recorded the host and the geographic location the sample was collected from. Geographic values were truncated at the colon, so that \texttt{USA: Iowa}
 becomes \texttt{USA}, which sets the granularity of the clustering test. Missing values became
 \texttt{Unknown\_Host} or \texttt{Unknown\_Region} depending on which information was missing,
 and these were excluded from the parsimony test rather than counted as states of their own. We
