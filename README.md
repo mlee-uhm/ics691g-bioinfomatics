@@ -315,6 +315,7 @@ silently if that folder is missing (`setup.sh` creates it).
 
 ```
 setup.sh            One-step setup (Koa module, .venv, requirements, offline check)
+load_python_module.sh  Loads the Koa Python module (sourced by setup.sh and run_cpu.slurm)
 check_install.py    Offline smoke test of the install; no NCBI access needed
 main.py             CLI: download -> filter -> distance -> NJ -> Fitch test -> plots
 benchmark.py        Experiment driver: `accuracy` (H2), `scaling` (H3) and `segments` (H4)
