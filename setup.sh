@@ -21,6 +21,13 @@ if [[ -z "${PYTHON:-}" ]]; then
     if type module >/dev/null 2>&1 && [[ "$PYTHON_MODULE_LOADED" != 1 ]]; then
         exit 1
     fi
+    # Last resort on a cluster: rerun as a login shell, which sets up `module` exactly
+    # as your interactive session does.
+    if ! type module >/dev/null 2>&1 && [[ -z "${_SETUP_RELOGIN:-}" ]] &&
+       { [[ -n "${LMOD_CMD:-}${MODULESHOME:-}" ]] || [[ -d /usr/share/lmod ]] || [[ -d /opt/apps/lmod ]]; }; then
+        echo ">> Retrying as a login shell (bash -l) to get the module command"
+        exec env _SETUP_RELOGIN=1 bash -l "$0" "$@"
+    fi
 fi
 
 # --- 2. Pick an interpreter (3.10 or newer) -----------------------------------
@@ -37,6 +44,8 @@ if [[ -z "${PYTHON:-}" ]]; then
     echo "!! Python 3.10 or newer not found. Install it (python.org, Homebrew, conda...) or"
     echo "   point to one with PYTHON=/path/to/python3 ./setup.sh"
     echo "   On Koa: run 'module load ${PYTHON_MODULE:-lang/Python/3.13.5-GCCcore-14.3.0}' first."
+    echo "   Tried: $(for c in python3 python3.13 python3.12 python3.11 python3.10 python; do
+        p=$(command -v "$c" 2>/dev/null) && printf '%s=%s (%s); ' "$c" "$p" "$("$p" --version 2>&1 | head -1)"; done)"
     exit 1
 fi
 echo ">> Using $("$PYTHON" --version 2>&1) at $(command -v "$PYTHON")"
