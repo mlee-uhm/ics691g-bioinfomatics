@@ -39,13 +39,62 @@ ICS 691G final project — Michael Lee.
 Hypothesis 1 is tested by `main.py`, hypothesis 2 by `benchmark.py accuracy`,
 hypothesis 3 by `benchmark.py scaling`, and hypothesis 4 by `benchmark.py segments`.
 
-## Installation
+## Quick start
+
+You need Python 3.10 or newer (tested on 3.11 to 3.13) and internet access to NCBI.
+`setup.sh` creates a `.venv`, installs the requirements, and runs an offline check
+(`check_install.py`) that builds a few small trees, so you know the install works before
+downloading anything.
+
+### On your own machine (macOS / Linux terminal)
+
+```bash
+git clone https://github.com/mlee-uhm/ics691g-bioinformatics.git
+cd ics691g-bioinformatics
+./setup.sh
+source .venv/bin/activate
+python main.py --segment HA --entries 100 --k 11 --save-dir results/quickstart
+```
+
+The last command downloads about 100 HA records (under a minute) and writes the tree
+figures and a Newick file to `results/quickstart/`. Drop `--save-dir` to open the plots
+in windows instead. To use a particular interpreter, run `PYTHON=python3.12 ./setup.sh`.
+
+On Windows, use WSL, or run the steps by hand: `py -m venv .venv`,
+`.venv\Scripts\activate`, `python -m pip install -r requirements.txt`,
+`python check_install.py`.
+
+### On Koa (UH HPC)
+
+```bash
+# On a Koa login node, in your home or project directory
+git clone https://github.com/mlee-uhm/ics691g-bioinformatics.git   # or rsync/scp it from your laptop
+cd ics691g-bioinformatics
+./setup.sh                                        # loads Koa's Python module, builds .venv
+sbatch --time=00:15:00 --mem=4G --cpus-per-task=2 run_cpu.slurm --segment HA --entries 200 --k 11
+squeue -u $USER                                   # watch the job
+cat logs/phylo_<jobid>.out                        # results land in results/<jobid>/
+```
+
+`setup.sh` and `run_cpu.slurm` both load `lang/Python/3.13.5-GCCcore-14.3.0` (Koa's
+default Python, recent enough for current NumPy/SciPy wheels; older `lang/Python` modules
+are not). If that module is ever retired, pick another from `module avail lang/Python`
+and pass it to both: `PYTHON_MODULE=<name> ./setup.sh` and
+`PYTHON_MODULE=<name> sbatch run_cpu.slurm ...`. See
+[Running on Koa](#running-on-koa-uh-hpc) for the full-size experiments.
+
+### Manual install
 
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
-pip install -r requirements.txt
+python -m pip install -r requirements.txt
+python check_install.py
 ```
+
+`requirements.txt` lists minimum versions, so pip picks whatever suits your Python. The
+report's numbers were produced with biopython 1.88, numpy 2.5.3, scipy 1.18.1 and
+matplotlib 3.11.2; install those exact versions if you need to reproduce them exactly.
 
 ### NCBI credentials (optional but recommended)
 
@@ -233,9 +282,7 @@ instead of hitting NCBI again. With `--save-dir` the counts are also written to
 ## Running on Koa (UH HPC)
 
 ```bash
-git clone <this repo> && cd ics691g-bioinfomatics
-python3 -m venv .venv && source .venv/bin/activate && pip install -r requirements.txt
-mkdir -p logs results            # sbatch will NOT create these, and the job fails without logs/
+./setup.sh                       # once: loads the Python module, builds .venv, creates logs/ results/
 sbatch run_cpu.slurm --segment HA --entries 2000 --k 11 --no-plot
 
 # Run the scaling experiment instead
@@ -246,13 +293,29 @@ SCRIPT=benchmark.py sbatch run_cpu.slurm segments --segments PB2 PB1 PA HA NP NA
 ```
 
 `run_cpu.slurm` submits to a CPU partition: the pipeline is pure NumPy/SciPy and never touches
-a GPU, so requesting one only lengthens the queue wait. It runs from `$SLURM_SUBMIT_DIR`, sets
+a GPU, so requesting one only lengthens the queue wait. It runs from `$SLURM_SUBMIT_DIR`, loads
+the same Python module as `setup.sh` before activating `.venv` (the venv needs that module's
+libraries, so a fresh login session works without any manual `module load`), sets
 `MPLBACKEND=Agg`, pins BLAS threads to the allocated CPUs, loads `.env` if present, and writes
 output to `results/$SLURM_JOB_ID/`. Logs land in `logs/<job-name>_<job-id>.out`.
+Submit from the project root: Slurm opens `logs/` before the script runs, so the job fails
+silently if that folder is missing (`setup.sh` creates it).
+
+**Troubleshooting on Koa**
+
+- *pip can't find biopython 1.88 / numpy 2.x:* an old Python module is loaded. Rerun
+  `./setup.sh`, which purges modules and loads the recent one.
+- *`.venv/bin/pip: Permission denied`:* the execute bit was lost when copying the folder.
+  Use `python -m pip ...` (what `setup.sh` does), or delete `.venv` and rerun `./setup.sh`.
+- *`ModuleNotFoundError` or `libpython... not found` in the job log:* `.venv` was built with
+  a different Python than the job loads. Delete `.venv` and rerun `./setup.sh` with the same
+  `PYTHON_MODULE` you submit with.
 
 ## Repository Layout
 
 ```
+setup.sh            One-step setup (Koa module, .venv, requirements, offline check)
+check_install.py    Offline smoke test of the install; no NCBI access needed
 main.py             CLI: download -> filter -> distance -> NJ -> Fitch test -> plots
 benchmark.py        Experiment driver: `accuracy` (H2), `scaling` (H3) and `segments` (H4)
                     subcommands
