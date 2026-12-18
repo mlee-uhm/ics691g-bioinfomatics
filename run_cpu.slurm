@@ -8,7 +8,7 @@
 #SBATCH --error=logs/%x_%j.err
 
 # One-time setup on the login node (loads the Python module, builds .venv, makes logs/):
-#   ./setup.sh
+#   bash setup.sh
 # Then submit from the project root (sbatch creates no directories, so logs/ must exist):
 #   sbatch run_cpu.slurm --segment HA --entries 2000 --k 11 --no-plot
 #   sbatch run_cpu.slurm --help          # see all main.py options
@@ -26,7 +26,7 @@ set -euo pipefail
 cd "${SLURM_SUBMIT_DIR:-$(pwd)}"
 mkdir -p logs results
 
-# Load the same Python module that ./setup.sh built .venv with. The venv's python is a
+# Load the same Python module that setup.sh built .venv with. The venv's python is a
 # link to the module's interpreter, which needs the module's libraries on the path, so
 # this must happen before activating .venv. Override with PYTHON_MODULE=... sbatch ...
 # load_python_module.sh also rebuilds the `module` command, which batch shells may lack.
@@ -37,9 +37,9 @@ if type module >/dev/null 2>&1 && [ "$PYTHON_MODULE_LOADED" != 1 ]; then
     exit 1
 fi
 
-# Activate the virtual environment created by ./setup.sh
+# Activate the virtual environment created by setup.sh
 if [ ! -f .venv/bin/activate ]; then
-    echo "No .venv found in $(pwd). Run ./setup.sh on the login node first." >&2
+    echo "No .venv found in $(pwd). Run bash setup.sh on the login node first." >&2
     exit 1
 fi
 set +u

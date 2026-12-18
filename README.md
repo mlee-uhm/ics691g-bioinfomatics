@@ -51,14 +51,15 @@ downloading anything.
 ```bash
 git clone https://github.com/mlee-uhm/ics691g-bioinformatics.git
 cd ics691g-bioinformatics
-./setup.sh
+bash setup.sh
 source .venv/bin/activate
 python main.py --segment HA --entries 100 --k 11 --save-dir results/quickstart
 ```
 
-The last command downloads about 100 HA records (under a minute) and writes the tree
-figures and a Newick file to `results/quickstart/`. Drop `--save-dir` to open the plots
-in windows instead. To use a particular interpreter, run `PYTHON=python3.12 ./setup.sh`.
+`bash setup.sh` should end with "All checks passed" and "Setup complete". The last
+command downloads about 100 HA records (under a minute) and writes the tree figures and a
+Newick file to `results/quickstart/`. Drop `--save-dir` to open the plots in windows
+instead. To use a particular interpreter, run `PYTHON=python3.12 bash setup.sh`.
 
 On Windows, use WSL, or run the steps by hand: `py -m venv .venv`,
 `.venv\Scripts\activate`, `python -m pip install -r requirements.txt`,
@@ -66,22 +67,78 @@ On Windows, use WSL, or run the steps by hand: `py -m venv .venv`,
 
 ### On Koa (UH HPC)
 
+**1. Get the code onto Koa.** Either clone it on the login node:
+
 ```bash
-# On a Koa login node, in your home or project directory
-git clone https://github.com/mlee-uhm/ics691g-bioinformatics.git   # or rsync/scp it from your laptop
+ssh <your_uh_username>@koa.its.hawaii.edu
+git clone https://github.com/mlee-uhm/ics691g-bioinformatics.git
 cd ics691g-bioinformatics
-./setup.sh                                        # loads Koa's Python module, builds .venv
-sbatch --time=00:15:00 --mem=4G --cpus-per-task=2 run_cpu.slurm --segment HA --entries 200 --k 11
-squeue -u $USER                                   # watch the job
-cat logs/phylo_<jobid>.out                        # results land in results/<jobid>/
 ```
 
-`setup.sh` and `run_cpu.slurm` both load `lang/Python/3.13.5-GCCcore-14.3.0` (Koa's
-default Python, recent enough for current NumPy/SciPy wheels; older `lang/Python` modules
-are not). If that module is ever retired, pick another from `module avail lang/Python`
-and pass it to both: `PYTHON_MODULE=<name> ./setup.sh` and
-`PYTHON_MODULE=<name> sbatch run_cpu.slurm ...`. See
-[Running on Koa](#running-on-koa-uh-hpc) for the full-size experiments.
+or, if `git` isn't available on the login node, copy it from your laptop (run this on
+your laptop, from the folder that contains the repo). Leave out `.venv`, which only
+works on the machine that built it:
+
+```bash
+rsync -av --exclude .venv --exclude results --exclude logs \
+    ics691g-bioinformatics/ <your_uh_username>@koa.its.hawaii.edu:~/ics691g-bioinformatics/
+```
+
+**2. Set up (once, on the login node).** You don't need to load any modules first:
+
+```bash
+cd ~/ics691g-bioinformatics
+bash setup.sh
+```
+
+Use `bash setup.sh` rather than `./setup.sh`, because copying with rsync or scp can drop
+the execute bit. The script loads Koa's Python module (`lang/Python/3.13.5-GCCcore-14.3.0`)
+itself, builds `.venv`, installs the requirements and runs the offline check. A good run
+prints `>> Loading module ...`, then `>> Module Python: ... (3.13.5)`, and ends with
+"Setup complete". To start over (for example after copying a new version over an old
+one), delete the environment and run it again:
+
+```bash
+rm -rf .venv
+bash setup.sh
+```
+
+**3. Submit a small test job** (about 15 minutes, from the project folder):
+
+```bash
+sbatch --time=00:15:00 --mem=4G --cpus-per-task=2 run_cpu.slurm --segment HA --entries 200 --k 11
+```
+
+`sbatch` replies `Submitted batch job 1234567`; that number is the job ID.
+
+**4. Check on it and read the results.**
+
+```bash
+squeue -u $USER                      # still queued (PD) or running (R)? Empty = finished
+sacct -j 1234567 --format=JobID,State,Elapsed,MaxRSS   # final state once it's done
+cat logs/phylo_1234567.out           # program output
+cat logs/phylo_1234567.err           # errors, if any
+ls results/1234567/                  # figures (.png) and tree (.nwk)
+```
+
+Copy the results back to your laptop with
+`rsync -av <your_uh_username>@koa.its.hawaii.edu:~/ics691g-bioinformatics/results/1234567 .`
+(run on your laptop). See [Running on Koa](#running-on-koa-uh-hpc) for the full-size
+experiments.
+
+**If setup can't find Python.** `setup.sh` and `run_cpu.slurm` load the module on their
+own, so this shouldn't come up. If it does, load the module yourself and point setup at
+it:
+
+```bash
+module load lang/Python/3.13.5-GCCcore-14.3.0
+rm -rf .venv
+PYTHON=$(command -v python3) bash setup.sh
+```
+
+If Koa ever retires that module, pick another from `module avail lang/Python` and pass it
+to both scripts: `PYTHON_MODULE=<name> bash setup.sh` and
+`PYTHON_MODULE=<name> sbatch run_cpu.slurm ...`.
 
 ### Manual install
 
@@ -282,7 +339,7 @@ instead of hitting NCBI again. With `--save-dir` the counts are also written to
 ## Running on Koa (UH HPC)
 
 ```bash
-./setup.sh                       # once: loads the Python module, builds .venv, creates logs/ results/
+bash setup.sh                    # once: loads the Python module, builds .venv, creates logs/ results/
 sbatch run_cpu.slurm --segment HA --entries 2000 --k 11 --no-plot
 
 # Run the scaling experiment instead
@@ -303,13 +360,17 @@ silently if that folder is missing (`setup.sh` creates it).
 
 **Troubleshooting on Koa**
 
-- *pip can't find biopython 1.88 / numpy 2.x:* an old Python module is loaded. Rerun
-  `./setup.sh`, which purges modules and loads the recent one.
-- *`.venv/bin/pip: Permission denied`:* the execute bit was lost when copying the folder.
-  Use `python -m pip ...` (what `setup.sh` does), or delete `.venv` and rerun `./setup.sh`.
+- *"Python 3.10 or newer not found":* see "If setup can't find Python" in the
+  [Quick start](#on-koa-uh-hpc). The message lists every interpreter it tried.
+- *pip can't find biopython / numpy 2.x:* `.venv` was built with an old Python. Run
+  `rm -rf .venv && bash setup.sh`.
+- *`Permission denied` on `./setup.sh` or `.venv/bin/pip`:* the execute bit was lost when
+  copying the folder. Use `bash setup.sh`, and `python -m pip ...` instead of `pip`.
 - *`ModuleNotFoundError` or `libpython... not found` in the job log:* `.venv` was built with
-  a different Python than the job loads. Delete `.venv` and rerun `./setup.sh` with the same
-  `PYTHON_MODULE` you submit with.
+  a different Python than the job loads, often because a `.venv` was copied from a laptop.
+  Run `rm -rf .venv && bash setup.sh` on Koa, with the same `PYTHON_MODULE` you submit with.
+- *Job ends instantly with no log file:* submit from the project folder, where `logs/`
+  exists (`bash setup.sh` creates it).
 
 ## Repository Layout
 
