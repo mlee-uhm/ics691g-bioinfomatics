@@ -45,11 +45,16 @@ _source_quietly() {    # source a profile file without letting it abort the call
     return 0
 }
 
-if _have_module; then
-    MODULE_FOUND_VIA="shell function"
-else
-    _use_lmod_binary "${LMOD_CMD:-}" ||
-    _use_lmod_binary "${LMOD_DIR:+$LMOD_DIR/lmod}" || true
+# Prefer a `module` we build from Lmod's binary ourselves. A function inherited from
+# the login shell can be unusable here: it calls $LMOD_CMD, which is not always
+# exported, and then "loads" a module without changing PATH.
+_use_lmod_binary "${LMOD_CMD:-}" ||
+_use_lmod_binary "${LMOD_DIR:+$LMOD_DIR/lmod}" ||
+_use_lmod_binary /usr/share/lmod/lmod/libexec/lmod ||
+_use_lmod_binary /opt/apps/lmod/lmod/libexec/lmod || true
+
+if [ -z "$MODULE_FOUND_VIA" ] && _have_module; then
+    MODULE_FOUND_VIA="inherited shell function"
 fi
 
 if ! _have_module; then
@@ -92,7 +97,21 @@ if _have_module; then
     echo ">> Loading module ${PYTHON_MODULE} (module command from: ${MODULE_FOUND_VIA})"
     module purge >/dev/null 2>&1 || true
     if module load "${PYTHON_MODULE}"; then
-        PYTHON_MODULE_LOADED=1
+        # Check the load actually put a working Python 3.10+ on PATH
+        _py="$(command -v python3 2>/dev/null || true)"
+        _ver="$( { [ -n "$_py" ] && "$_py" -c 'import sys; print(sys.version.split()[0]); sys.exit(sys.version_info < (3, 10))'; } 2>&1)" && _ok=1 || _ok=0
+        if [ "$_ok" = 1 ]; then
+            PYTHON_MODULE_LOADED=1
+            echo ">> Module Python: ${_py} (${_ver})"
+        else
+            echo "!! '${PYTHON_MODULE}' loaded, but python3 is not a working Python 3.10+:" >&2
+            echo "   python3 -> ${_py:-not on PATH}" >&2
+            echo "   output:   ${_ver:-none}" >&2
+            echo "   PATH=${PATH}" >&2
+            echo "   LD_LIBRARY_PATH=${LD_LIBRARY_PATH:-}" >&2
+            echo "   loaded:   $(module -t list 2>&1 | tr '\n' ' ')" >&2
+        fi
+        unset _py _ver _ok
     else
         echo "!! Could not load ${PYTHON_MODULE}. List options with 'module avail lang/Python'" >&2
         echo "   and rerun with PYTHON_MODULE=<name>" >&2

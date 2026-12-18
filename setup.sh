@@ -44,6 +44,8 @@ if [[ -z "${PYTHON:-}" ]]; then
     echo "!! Python 3.10 or newer not found. Install it (python.org, Homebrew, conda...) or"
     echo "   point to one with PYTHON=/path/to/python3 ./setup.sh"
     echo "   On Koa: run 'module load ${PYTHON_MODULE:-lang/Python/3.13.5-GCCcore-14.3.0}' first."
+    echo "   Tried: $(for c in python3 python3.13 python3.12 python3.11 python3.10 python; do
+        p=$(command -v "$c" 2>/dev/null) && printf '%s=%s (%s); ' "$c" "$p" "$("$p" --version 2>&1 | head -1)"; done)"
     exit 1
 fi
 echo ">> Using $("$PYTHON" --version 2>&1) at $(command -v "$PYTHON")"
