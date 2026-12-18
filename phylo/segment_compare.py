@@ -79,6 +79,7 @@ def load_segment_datasets(
             path, segment=seg, max_records=entries, length_tolerance=length_tolerance
         )
 
+        # One record per strain; records without a strain name cannot be matched
         kept = {}
         for rec in records:
             strain = rec["strain"]
@@ -104,12 +105,14 @@ def shared_strains(by_segment, segments=None, max_strains=None, seed=42):
         same order as strains.
     """
     segments = list(segments or by_segment.keys())
+    # Intersect the strain names across all segments
     common = None
     for seg in segments:
         names = set(by_segment[seg].keys())
         common = names if common is None else (common & names)
     common = sorted(common or [])
 
+    # Reproducible random subset when the shared set is larger than the cap
     if max_strains is not None and len(common) > max_strains:
         rng = np.random.default_rng(seed)
         idx = np.sort(rng.choice(len(common), size=max_strains, replace=False))
@@ -148,6 +151,7 @@ def build_segment_trees(
     trees = {}
 
     for seg in segments:
+        # Same strain order in every segment, so leaf labels line up across trees
         recs = [by_segment[seg][s] for s in strains]
         seqs = [r["seq"] for r in recs]
 
@@ -182,6 +186,7 @@ def build_segment_trees(
 
 
 def _upper_triangle(D):
+    """Flatten the pairwise distances above the diagonal into a 1-D array."""
     i, j = np.triu_indices(D.shape[0], k=1)
     return D[i, j]
 
@@ -207,6 +212,7 @@ def _spearman(x, y):
 
 
 def _pearson(x, y):
+    """Pearson correlation; NaN if either input is constant."""
     x = np.asarray(x, dtype=float)
     y = np.asarray(y, dtype=float)
     if x.std() == 0 or y.std() == 0:
@@ -228,6 +234,7 @@ def compare_segment_trees(trees, segments=None):
     spearman = np.ones((m, m), dtype=float)
     rows = []
 
+    # Each segment's distance matrix as a flat vector, for the correlations
     flat = {seg: _upper_triangle(trees[seg]["D"]) for seg in segments}
 
     for a in range(m):
@@ -405,6 +412,7 @@ def strain_overlap_report(by_segment, segments):
     sets = {seg: set(by_segment[seg].keys()) for seg in segments}
     m = len(segments)
 
+    # Diagonal: strains in the segment; off-diagonal: strains shared by the pair
     overlap = np.zeros((m, m), dtype=int)
     for i, a in enumerate(segments):
         for j, b in enumerate(segments):
@@ -478,6 +486,7 @@ def run_segment_comparison(
     if len(segments) < 2:
         raise SystemExit("Need at least two segments to compare; pass e.g. PB2 PB1 HA.")
 
+    # 1. Load each segment and find the strains present in all of them
     by_segment, _ = load_segment_datasets(
         segments,
         entries=entries,
@@ -505,6 +514,7 @@ def run_segment_comparison(
             "overlap": overlap,
         }
 
+    # 2. Build and compare trees (once per metric when distance='both')
     if len(strains) < min_strains:
         raise SystemExit(
             f"Only {len(strains)} shared strains found (need >= {min_strains}). "
@@ -553,6 +563,7 @@ def run_segment_comparison(
             )
         print("=" * 72)
 
+        # Report the most and least similar segment pairs
         most = max(pair_rows, key=lambda r: r["normalized_rf"])
         least = min(pair_rows, key=lambda r: r["normalized_rf"])
         print(
@@ -590,6 +601,7 @@ def run_segment_comparison(
             "summary_rows": summary_rows,
         }
 
+    # 3. With both metrics, also compare Mash vs. edit trees within each segment
     metric_rows = None
     if len(metrics) == 2:
         metric_rows = compare_metrics_per_segment(

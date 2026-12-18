@@ -1,3 +1,9 @@
+"""Command-line entry point: download data, build an NJ tree, test clustering and plot.
+
+Also runs the Mash vs. edit benchmark (--compare-edit) and the cross-segment comparison
+(--compare-segments).
+"""
+
 import argparse
 import os
 import time
@@ -16,6 +22,7 @@ from phylo.segment_compare import run_segment_comparison
 
 
 def parse_args():
+    """Define and parse the command-line options."""
     parser = argparse.ArgumentParser(
         description=(
             "Download H5Nx sequences, build a Neighbor-Joining tree from Mash (k-mer) or edit "
@@ -275,6 +282,7 @@ def main():
         metric_label = f"Edit distance ({'raw' if args.no_normalize else 'normalized'})"
         file_tag = "edit"
 
+    # Time the distance matrix and NJ separately; track peak memory over both
     print("Starting memory and time tracking...", flush=True)
     tracemalloc.start()
     t0 = time.perf_counter()

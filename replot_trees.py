@@ -34,6 +34,7 @@ def read_strain_table(tree_dir):
 
 
 def main():
+    """Redraw tree_<segment>.png for each saved Newick tree in tree_dir."""
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("tree_dir", help="A segment_trees_n<N>_<tag> directory with .nwk files.")
     parser.add_argument("--entries", type=int, required=True, help="--entries used by the original run (e.g. 2000).")
@@ -64,6 +65,7 @@ def main():
         records, _ = load_segment_records(
             gb_path, segment=seg, max_records=args.entries, length_tolerance=args.tolerance, verbose=False
         )
+        # Map each tip label to its trait via the accession recorded in shared_strains.txt
         wanted = acc_to_label[seg]
         trait_by_label = {wanted[r["id"]]: r[args.color_by] for r in records if r["id"] in wanted}
         missing = len(wanted) - len(trait_by_label)

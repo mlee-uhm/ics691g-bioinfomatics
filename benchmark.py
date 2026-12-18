@@ -27,6 +27,8 @@ from phylo.segment_compare import run_segment_comparison
 
 
 def parse_args():
+    """Parse the mode subcommand and its options."""
+    # Options shared by every mode
     base = argparse.ArgumentParser(add_help=False)
     base.add_argument("--api-key", default=config.NCBI_API_KEY, help="NCBI API key (optional).")
     base.add_argument(
@@ -40,6 +42,7 @@ def parse_args():
     base.add_argument("--seed", type=int, default=42, help="Seed for choosing sequence subsets.")
     base.add_argument("--force-download", action="store_true", help="Re-download even if the file exists.")
 
+    # Options for the single-segment modes (accuracy, scaling)
     common = argparse.ArgumentParser(add_help=False, parents=[base])
     common.add_argument(
         "--segment", type=str.upper, default=config.DEFAULT_SEGMENT, choices=list(config.SEGMENTS.keys())
@@ -122,6 +125,7 @@ def parse_args():
     seg.add_argument("--data-dir", default=None, help="Directory holding the per-segment GenBank files.")
 
     args = parser.parse_args()
+    # Default entry count: enough records for the largest subset the mode needs
     if args.entries is None:
         if args.mode == "accuracy":
             args.entries = args.n
@@ -133,6 +137,7 @@ def parse_args():
 
 
 def load_sequences(args):
+    """Download the segment's GenBank file if needed and return (ids, seqs)."""
     data_file = args.data_file or config.get_data_path(args.entries, segment=args.segment)
     if not os.path.exists(data_file) or args.force_download:
         download_h5n_data(
@@ -158,6 +163,7 @@ def subset(ids, seqs, n, rng):
 
 
 def write_csv(rows, path):
+    """Write a list of uniform dicts to CSV, creating the parent directory."""
     os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
     with open(path, "w", newline="") as f:
         writer = csv.DictWriter(f, fieldnames=list(rows[0].keys()))
@@ -167,6 +173,7 @@ def write_csv(rows, path):
 
 
 def run_accuracy(args, ids, seqs):
+    """Hypothesis 2: RF distance of Mash trees to a reference tree across k and sketch size."""
     rng = np.random.default_rng(args.seed)
     ids, seqs = subset(ids, seqs, args.n, rng)
     n = len(ids)
@@ -182,6 +189,7 @@ def run_accuracy(args, ids, seqs):
         ref_label = f"exact_k{args.reference_k}"
     ref_newick = neighbor_joining(ids, ref_D).newick()
 
+    # Build a Mash tree for every (sketch size, k) pair and score it against the reference
     rows = []
     for sketch in args.sketch_sizes:
         s = None if sketch == "exact" else int(sketch)
@@ -209,6 +217,7 @@ def run_accuracy(args, ids, seqs):
 
 
 def run_scaling(args, ids, seqs):
+    """Hypothesis 3: runtime and peak memory of Mash + NJ as the number of sequences grows."""
     rng = np.random.default_rng(args.seed)
     seg = args.segment.lower()
     sizes = sorted({min(n, len(ids)) for n in args.sizes})
@@ -229,6 +238,7 @@ def run_scaling(args, ids, seqs):
             _, peak = tracemalloc.get_traced_memory()
             tracemalloc.stop()
             run = (t1 - t0, t2 - t1, peak / (1024 * 1024))
+            # Keep the fastest repeat to reduce timing noise
             if best is None or run[0] + run[1] < best[0] + best[1]:
                 best = run
         rows.append(
@@ -251,6 +261,7 @@ def run_scaling(args, ids, seqs):
 
 
 def run_segments(args):
+    """Hypothesis 4: compare per-segment trees on the strains shared by all segments."""
     run_segment_comparison(
         segments=args.segments,
         entries=args.entries,
@@ -274,6 +285,7 @@ def run_segments(args):
 
 
 def main():
+    """Dispatch to the selected experiment."""
     args = parse_args()
     if args.mode == "segments":
         run_segments(args)

@@ -6,6 +6,8 @@ import statistics
 
 
 class _Node:
+    """Minimal tree node for parsed Newick trees (name + list of children)."""
+
     __slots__ = ("name", "children")
 
     def __init__(self, name=None):
@@ -19,7 +21,7 @@ def parse_newick(newick_str):
     n = len(s)
     root = _Node()
     curr = root
-    stack = []
+    stack = []  # parents of the node currently being filled in
     i = 0
 
     while i < n:
@@ -29,6 +31,7 @@ def parse_newick(newick_str):
             i += 1
             continue
 
+        # "(" opens a new child; "," starts a sibling; ")" returns to the parent
         if ch == "(":
             child = _Node()
             curr.children.append(child)
@@ -55,6 +58,7 @@ def parse_newick(newick_str):
         elif ch == ";":
             break
         elif ch in ("'", '"'):
+            # Quoted label: read up to the matching quote
             quote = ch
             i += 1
             start = i
@@ -63,6 +67,7 @@ def parse_newick(newick_str):
             curr.name = s[start:i]
             i += 1  # Skip closing quote
         else:
+            # Unquoted label (leaf name or internal node name)
             start = i
             while i < n and s[i] not in "(),:;":
                 i += 1
@@ -89,6 +94,7 @@ def _postorder_nodes(root):
 
 
 def _bit_count(x):
+    """Number of set bits (int.bit_count needs Python 3.10+)."""
     return x.bit_count() if hasattr(x, "bit_count") else bin(x).count("1")
 
 
@@ -97,6 +103,7 @@ def _extract_unrooted_splits(root, leaf_to_bit, full_mask, num_shared):
     masks = {}
     splits = set()
 
+    # Each node's mask is the set of shared leaves below it (one bit per leaf)
     for node in _postorder_nodes(root):
         if not node.children:
             bit = leaf_to_bit.get(node.name)
@@ -110,6 +117,7 @@ def _extract_unrooted_splits(root, leaf_to_bit, full_mask, num_shared):
         # Keep only non-trivial bipartitions (both sides have >= 2 shared leaves)
         cnt = _bit_count(m)
         if 1 < cnt < num_shared - 1:
+            # A split and its complement are the same bipartition: store the side without leaf 0
             canonical = (full_mask ^ m) if (m & 1) else m
             splits.add(canonical)
 
@@ -129,6 +137,7 @@ def robinson_foulds(newick_a, newick_b):
     shared = sorted(leaves_a & leaves_b)
     m = len(shared)
 
+    # Trees with fewer than 4 leaves have no non-trivial splits
     if m < 4:
         return {
             "rf": 0,
@@ -143,6 +152,7 @@ def robinson_foulds(newick_a, newick_b):
     splits_a = _extract_unrooted_splits(root_a, leaf_to_bit, full_mask, m)
     splits_b = _extract_unrooted_splits(root_b, leaf_to_bit, full_mask, m)
 
+    # RF = number of splits found in only one of the two trees
     rf = len(splits_a ^ splits_b)
     max_rf = len(splits_a) + len(splits_b)
     normalized_rf = (rf / max_rf) if max_rf > 0 else 0.0
@@ -196,10 +206,13 @@ def _compile_active_topology(root, valid_leaf_ids):
 
 def _fitch_score(masks, ops):
     """Evaluate exact Fitch parsimony transitions using bitmask operations."""
+    # masks[i] is the set of possible states at node i (one bit per state);
+    # an empty intersection of children means one state change is needed
     steps = 0
     for parent, children in ops:
         k = len(children)
         if k == 2:
+            # Binary node (the common case)
             ma = masks[children[0]]
             mb = masks[children[1]]
             inter = ma & mb
@@ -209,6 +222,7 @@ def _fitch_score(masks, ops):
                 masks[parent] = ma | mb
                 steps += 1
         elif k == 3:
+            # Three children (NJ root or a trifurcation)
             ma = masks[children[0]]
             mb = masks[children[1]]
             mc = masks[children[2]]
@@ -267,6 +281,7 @@ def fitch_parsimony_test(
             continue
         clean_traits[seq_id] = sval
 
+    # Compile the tree once so each permutation only re-scores leaf states
     root = parse_newick(newick_str)
     leaf_entries, ops, total_nodes = _compile_active_topology(root, clean_traits)
 
@@ -287,6 +302,7 @@ def fitch_parsimony_test(
     leaf_indices = [idx for idx, _ in leaf_entries]
     observed_leaf_masks = [state_to_bit[clean_traits[name]] for _, name in leaf_entries]
 
+    # Score the real tip states
     masks = [0] * total_nodes
     for idx, bit in zip(leaf_indices, observed_leaf_masks):
         masks[idx] = bit
@@ -303,6 +319,7 @@ def fitch_parsimony_test(
             "n_states": len(unique_states),
         }
 
+    # Null distribution: shuffle states across tips, keeping the tree fixed
     rng = random.Random(seed)
     perm_masks = list(observed_leaf_masks)
     null_scores = []
@@ -316,6 +333,7 @@ def fitch_parsimony_test(
     null_mean = statistics.mean(null_scores)
     null_std = statistics.stdev(null_scores) if len(null_scores) > 1 else 0.0
     z_score = ((observed - null_mean) / null_std) if null_std > 0 else 0.0
+    # One-sided p-value with +1 correction (observed counts as one permutation)
     p_value = (sum(1 for s in null_scores if s <= observed) + 1) / (n_permutations + 1)
 
     return {

@@ -1,3 +1,5 @@
+"""Download H5Nx GenBank records from NCBI and load filtered sequences with metadata."""
+
 from collections import Counter
 from datetime import datetime, timezone
 import http.client
@@ -19,6 +21,7 @@ def _extract_source_metadata(rec):
     for feat in rec.features:
         if feat.type == "source":
             host = feat.qualifiers.get("host", [host])[0]
+            # Keep only the country part of e.g. "USA: Iowa"
             raw_geo = feat.qualifiers.get("geo_loc_name", feat.qualifiers.get("country", [geo]))[0]
             geo = raw_geo.split(":")[0].strip()
             raw_date = feat.qualifiers.get("collection_date", [""])[0]
@@ -100,6 +103,7 @@ def _summarize_genbank_file(path):
 
 
 def _format_top_counts(counter_items):
+    """Format [(name, count), ...] as 'name (count), ...' for log lines."""
     if not counter_items:
         return "None"
     return ", ".join(f"{name} ({count})" for name, count in counter_items)
@@ -206,6 +210,7 @@ def download_h5n_data(
             category=UserWarning,
         )
 
+        # Run the search once on NCBI's history server, then page through results with efetch
         with Entrez.esearch(
             db="nucleotide",
             term=search_term,
@@ -232,6 +237,7 @@ def download_h5n_data(
                     end = start + current_batch
                     print(f"  Fetching records {start + 1}–{end} of {total}...")
 
+                    # Retry each batch with exponential backoff on network errors
                     gb_data = None
                     for attempt in range(1, max_retries + 1):
                         try:
@@ -281,6 +287,7 @@ def download_h5n_data(
                 with open(raw_temp_path, "r", encoding="utf-8") as raw_f:
                     shutil.copyfileobj(raw_f, out_f)
 
+            # Atomic rename so a crash never leaves a half-written dataset behind
             os.replace(final_temp_path, output_path)
             print(f"Data downloaded successfully to {output_path}!")
 
@@ -302,6 +309,7 @@ def _matches_segment(rec, segment):
     target_num = spec["segment_num"]
     target_kws = spec["keywords"]
 
+    # 1. The /segment qualifier is the most reliable signal
     for feat in rec.features:
         if feat.type == "source" and "segment" in feat.qualifiers:
             raw_seg = feat.qualifiers["segment"][0].strip()
@@ -311,6 +319,7 @@ def _matches_segment(rec, segment):
             if raw_seg.upper() == segment:
                 return True
 
+    # 2. Otherwise, check the protein names of the coding sequences
     cds_products = [
         p.lower()
         for feat in rec.features
@@ -326,6 +335,7 @@ def _matches_segment(rec, segment):
             ):
                 return False
 
+    # 3. Last resort: the record description
     desc = rec.description.lower()
     seg_match = re.search(r"segment\s+([1-8])\b", desc)
     if seg_match:
@@ -361,6 +371,7 @@ def load_segment_records(
     seen_ids = set()
     total_scanned = 0
 
+    # Keep records of the requested segment, skipping duplicate accessions
     for rec in SeqIO.parse(path, "genbank"):
         total_scanned += 1
         if rec.id in seen_ids:
@@ -376,6 +387,7 @@ def load_segment_records(
             f"No records matched segment '{seg}' out of {total_scanned} records in {path}."
         )
 
+    # Drop partial and unusually long sequences: keep those near the median length
     raw_lengths = np.array([len(r.seq) for r in records], dtype=float)
     median_raw = float(np.median(raw_lengths))
     lo, hi = median_raw * (1.0 - length_tolerance), median_raw * (1.0 + length_tolerance)
@@ -387,6 +399,7 @@ def load_segment_records(
             f"([{lo:.0f}, {hi:.0f}] bp around median {median_raw:.0f} bp)."
         )
 
+    # Convert each record to a plain dict with its sequence and metadata
     entries = []
     host_counts, geo_counts = Counter(), Counter()
     for rec in records:

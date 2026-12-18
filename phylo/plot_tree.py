@@ -1,3 +1,5 @@
+"""Matplotlib figures: colored NJ trees, scaling curves, accuracy curves and segment heatmaps."""
+
 import io
 import os
 import numpy as np
@@ -92,6 +94,7 @@ def plot_tree(
     color_map = {cat: CATEGORY_PALETTE[i] for i, cat in enumerate(shown)}
 
     def color_of(cat):
+        """Map a category to its color (grey for missing or rare categories)."""
         if is_missing_category(cat):
             return MISSING_COLOR
         return color_map.get(cat, OTHER_COLOR)
@@ -243,6 +246,7 @@ def plot_segment_comparison(
     fig, axes = plt.subplots(1, panels, figsize=(6.5 * panels, 5.6), squeeze=False)
     axes = axes[0]
 
+    # One spec per panel: (axes, matrix, title, colormap, vmin, vmax)
     specs = [(axes[0], np.asarray(rf_matrix), "Normalized RF distance", "magma_r", 0.0, None)]
     if corr_matrix is not None:
         specs.append((axes[1], np.asarray(corr_matrix), corr_label, "viridis", None, 1.0))
@@ -295,6 +299,7 @@ def plot_accuracy_curves(results, save_path=None):
     Plot normalized Robinson-Foulds distance to the reference tree against k-mer size,
     with one line per sketch size (exact Jaccard shown as "exact").
     """
+    # Group (k, RF) points by sketch size, one line per sketch size
     by_sketch = {}
     for r in results:
         by_sketch.setdefault(r["sketch_size"], []).append((r["k"], r["normalized_rf"]))

@@ -1,3 +1,5 @@
+"""Neighbor-Joining tree construction (Saitou and Nei, 1987) and Newick output."""
+
 import numpy as np
 
 
@@ -6,9 +8,11 @@ class Node:
 
     def __init__(self, name, children=None):
         self.name = name
+        # List of (child Node, branch length) pairs; empty for a leaf
         self.children = children or []
 
     def is_leaf(self):
+        """True if the node has no children."""
         return not self.children
 
     def newick(self, digits=6):
@@ -62,13 +66,13 @@ def neighbor_joining(labels, matrix, clamp_negative=True):
     # Repeat until there are only two nodes left
     while len(nodes) > 2:
         n = len(nodes)
-        r = D.sum(axis=1)
+        r = D.sum(axis=1)  # total distance from each node to all others
 
         # Compute D* matrix
         D_star = (n - 2) * D - r[:, None] - r[None, :]
-        D_star[np.tril_indices(n)] = np.inf
+        D_star[np.tril_indices(n)] = np.inf  # search the upper triangle only (i < j)
 
-        # Find the indicies of the nodes we are going to merge
+        # Find the indices of the pair with the smallest D* value: these are merged
         i, j = np.unravel_index(np.argmin(D_star), D_star.shape)
         dij = D[i, j]
 
@@ -76,6 +80,7 @@ def neighbor_joining(labels, matrix, clamp_negative=True):
         li = 0.5 * dij + (r[i] - r[j]) / (2 * (n - 2))
         lj = dij - li
 
+        # NJ can give a negative branch; move the deficit to the sibling branch
         if clamp_negative:
             if li < 0.0:
                 lj = max(0.0, lj + li)
@@ -99,7 +104,7 @@ def neighbor_joining(labels, matrix, clamp_negative=True):
         # Create new node
         u = Node(f"u{counter}", [(nodes[i], li), (nodes[j], lj)])
         counter += 1
-        nodes = [nodes[k] for k in keep] + [u]
+        nodes = [nodes[k] for k in keep] + [u]  # new node takes the last row/column of D'
 
     # Place root in between the last two nodes
     half = max(0.0, D[0, 1] / 2.0)
