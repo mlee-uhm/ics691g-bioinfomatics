@@ -22,3 +22,17 @@ logs/
 # Notebook/editor cruft
 .ipynb_checkpoints/
 .DS_Store
+.vscode/
+.idea/
+
+# LaTeX build output (compile report/main.tex locally or on Overleaf)
+report/*.aux
+report/*.bbl
+report/*.blg
+report/*.log
+report/*.out
+report/*.toc
+report/*.fdb_latexmk
+report/*.fls
+report/*.synctex.gz
+report/*.pdf
